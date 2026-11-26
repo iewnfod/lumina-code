@@ -110,7 +110,7 @@ pnpm tauri dev
 * The CEF shell is a second app crate (`cef/`) running the same frontend on Tauri v3 alpha with bundled Chromium — for Linux setups where WebKitGTK misbehaves. It needs the shared CEF distribution under `~/.local/share/cef/`.
 * The mobile app reuses the repo's frontend as a second Vite entry (`mobile/`); Android builds need the SDK/NDK — see [mobile/README.md](./mobile/README.md).
 * Point dev at a different server binary: `OPENCODE_BIN=/path/to/opencode pnpm tauri dev`.
-* The server version is pinned in three places that must move together: `OPENCODE_VERSION` in `scripts/fetch-opencode.mjs`, `EXPECTED_OPENCODE_VERSION` in `src-tauri/src/opencode/mod.rs`, and the exact-pinned `@opencode-ai/sdk` in `package.json`.
+* The server version is pinned in two places that must move together: `OPENCODE_VERSION` in `scripts/fetch-opencode.mjs` and `EXPECTED_OPENCODE_VERSION` in `src-tauri/src/opencode/mod.rs`.
 * See [AGENTS.md](./AGENTS.md) for the full architecture guide.
 
 ### Building each variant yourself

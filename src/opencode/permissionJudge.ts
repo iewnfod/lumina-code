@@ -1,5 +1,5 @@
 import type {PermissionModeId} from "./permissionModes.ts";
-import type {ChatAssistantMessage, ChatMessage, PermissionRequest} from "./types.ts";
+import type {ChatAssistantMessage, ChatMessage, PermissionRequest} from "../backend/types.ts";
 import {createModuleStore} from "../lib/moduleStore.ts";
 import {createPersistedStore} from "../lib/persistedStore.ts";
 

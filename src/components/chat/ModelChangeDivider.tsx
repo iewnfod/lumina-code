@@ -1,6 +1,6 @@
 import {ArrowRight} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
-import type {OpencodeModel, SessionModelRef} from "../../opencode/types.ts";
+import type {ModelInfo, SessionModelRef} from "../../backend/types.ts";
 
 /**
  * The transcript's model-switch divider: a hairline broken by the
@@ -18,7 +18,7 @@ export default function ModelChangeDivider({from, to, models, enter}: {
     to: SessionModelRef;
     /** The model catalog for name resolution (absent in subagent
      *  transcripts — the divider then shows raw model ids). */
-    models?: OpencodeModel[];
+    models?: ModelInfo[];
     /** True when this divider appeared live at the tail (animate in). */
     enter: boolean;
 }) {

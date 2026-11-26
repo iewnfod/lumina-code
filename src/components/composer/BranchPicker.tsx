@@ -1,7 +1,7 @@
 import {useEffect, useState} from "react";
 import {GitBranch} from "lucide-react";
 import {warn} from "@tauri-apps/plugin-log";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {useDirectoryBranch} from "../../opencode/useDirectoryBranch.ts";
 import {
     parseRemoteHead,

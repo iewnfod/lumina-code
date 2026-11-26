@@ -1,4 +1,4 @@
-import type {OpencodeConfigEntry} from "./types.ts";
+import type {OpencodeConfigEntry} from "../backend/opencode/index.ts";
 
 /**
  * Pure read/merge logic for the Plugins & MCP management surface

@@ -10,7 +10,7 @@
  *
  * Pure: no React — node-testable.
  */
-import type {AssistantToolPart, ChatMessage} from "./types.ts";
+import type {AssistantToolPart, ChatMessage} from "../backend/types.ts";
 import {inputRecord, toolParts} from "./sessionActivity.ts";
 import {LUMINA_DAILY_AGENT_ID} from "./toolPluginConfig.ts";
 

@@ -1,4 +1,4 @@
-import type {FormAnswer, FormField} from "../../opencode/types.ts";
+import type {FormAnswer, FormField} from "../../backend/types.ts";
 
 /**
  * Question-form answer logic (pure) — visibility conditions and value

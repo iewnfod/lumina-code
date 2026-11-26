@@ -1,5 +1,5 @@
 import {error as logError, info as logInfo} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {createKeyedStore, createListeners} from "../lib/moduleStore.ts";
 
 /**
@@ -39,11 +39,11 @@ export function notifyShellChange() {
     shellBus.notify();
 }
 
-let apiSingleton: OpencodeApi | null = null;
+let apiSingleton: Backend | null = null;
 
 /** The wiring layer installs the current api handle (an identity change
  *  is a reconnect — requests must go through the CURRENT client). */
-export function setShellsApi(api: OpencodeApi | null): void {
+export function setShellsApi(api: Backend | null): void {
     apiSingleton = api;
 }
 

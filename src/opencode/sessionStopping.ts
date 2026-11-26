@@ -1,6 +1,6 @@
 import {useSyncExternalStore} from "react";
 import {createModuleStore} from "../lib/moduleStore.ts";
-import type {OpencodeEvent} from "./eventStream.ts";
+import type {BackendEvent} from "../backend/events.ts";
 
 /**
  * The per-session STOPPING marker: the user pressed stop, the interrupt
@@ -53,7 +53,7 @@ const SETTLING_EVENTS: ReadonlySet<string> = new Set([
 /** Fold one bus frame into the store — wired once where busyIds is
  *  maintained (useSessions' global handler). Unrelated event types (and
  *  payloads without a sessionID) are ignored. */
-export function applyStoppingBusEvent(event: OpencodeEvent): void {
+export function applyStoppingBusEvent(event: BackendEvent): void {
     if (!SETTLING_EVENTS.has(event.type)) return;
     const sessionID = (event.data as {sessionID?: string} | null | undefined)?.sessionID;
     if (typeof sessionID !== "string") return;

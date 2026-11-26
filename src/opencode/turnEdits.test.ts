@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type {OpencodeApi} from "./api/index.ts";
-import type {WorkspaceDiffEntry} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {WorkspaceDiffEntry} from "../backend/types.ts";
 import {applyTurnEditsBusEvent, ensureTurnEdits, summarizeTurnDiff} from "./turnEdits.ts";
 
 function file(file: string, additions: number, deletions: number): WorkspaceDiffEntry {
@@ -21,18 +21,18 @@ test("summarizeTurnDiff of an empty turn is zero/zero", () => {
     assert.deepEqual(summarizeTurnDiff([]), {added: 0, removed: 0});
 });
 
-/** A minimal OpencodeApi double: only sessionTurnDiff exists, and it
+/** A minimal Backend double: only turnDiff exists, and it
  *  records calls so the dedupe is observable. */
-function mockApi(result: WorkspaceDiffEntry[] | Error): {api: OpencodeApi; calls: string[]} {
+function mockApi(result: WorkspaceDiffEntry[] | Error): {api: Pick<Backend, "turnDiff">; calls: string[]} {
     const calls: string[] = [];
-    const api = {
-        sessionTurnDiff(sessionId: string, from: string) {
+    const api: Pick<Backend, "turnDiff"> = {
+        turnDiff(sessionId: string, from: string) {
             calls.push(`${sessionId}/${from}`);
             return result instanceof Error
                 ? Promise.reject(result)
                 : Promise.resolve(result);
         },
-    } as unknown as OpencodeApi;
+    };
     return {api, calls};
 }
 

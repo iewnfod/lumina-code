@@ -1138,6 +1138,29 @@ const DEV_DISCIPLINE =
   "evidence, question your assumption, and try a genuinely different approach instead of repeating " +
   "yourself. When you switch approaches, say briefly what you tried and why the next attempt differs.";
 
+/** Document & image tool guidance — the tool-CHOICE half of the PDF misread
+ * story (live-diagnosed 2026-11-22): the builtin read tool returns PDFs and
+ * images as binary ATTACHMENTS, and whether a model can consume one depends
+ * on its catalog capabilities, which the SERVER enforces at the send layer —
+ * an unsupported attachment never reaches the model, replaced by
+ * "ERROR: Cannot read ... (this model does not support pdf/image input)".
+ * Text-only models (e.g. zhipuai glm-5.3, input:["text"]) therefore learn
+ * "read failed" only AFTER trying, then wander into shell extraction (the
+ * diagnosed incident) — nobody tells them beforehand. This hint teaches the
+ * error's meaning and the supported paths. Capability-NEUTRAL wording on
+ * purpose: multimodal models (glm-5.3-flash, input incl. pdf) CAN consume
+ * the native attachment and keep a fidelity advantage — the hint never
+ * forbids read, it only explains the failure signal. Pushed by the context
+ * hook after the helper gate (primary agents only). Exported for node
+ * tests. */
+export const DOCUMENT_TOOL_HINT =
+  "Document & image reads: the plain read tool returns PDFs/images as binary ATTACHMENTS, not text — " +
+  "whether you can consume them depends on your model's input capabilities. If a tool result contains " +
+  "\"ERROR: Cannot read ... (this model does not support pdf/image input)\", that means YOU cannot: for " +
+  ".pdf/.docx/.pptx files call read_document (extracted text as markdown, always works), and for image " +
+  "files call the vision tool. Never extract PDF text via shell commands (pdftotext etc.) — " +
+  "read_document is the supported path.";
+
 // ---------------------------------------------------------------------------
 // On-demand MCP/plugin configuration guides
 // ---------------------------------------------------------------------------
@@ -1232,20 +1255,6 @@ export function configGuideFor(messages) {
   if (MCP_TERMS.test(text)) return MCP_GUIDE;
   if (PLUGIN_TERMS.test(text) && CONFIG_ACTION_TERMS.test(text)) return PLUGIN_GUIDE;
   return "";
-}
-
-/** The hook-side runner: resolve the session's context and pick the
- * guide, if any. Best-effort — a failed context read means no guide this
- * call, never a blocked model call (the stallWarning contract). */
-async function configGuide(ctx, sessionID) {
-  if (!sessionID) return "";
-  let messages;
-  try {
-    messages = await ctx.session.context({sessionID});
-  } catch {
-    return "";
-  }
-  return configGuideFor(messages);
 }
 
 // ---------------------------------------------------------------------------
@@ -1354,18 +1363,86 @@ export function renderStallWarning(signals, agent) {
   return lines.length > 0 ? lines.join("\n") : null;
 }
 
-/** The hook-side runner: resolve the session's trailing context and
- * render the warning, if any. Best-effort — a failed context read
- * means no warning this call, never a blocked model call. */
-async function stallWarning(ctx, sessionID, agent) {
-  if (!sessionID) return null;
-  let messages;
-  try {
-    messages = await ctx.session.context({sessionID});
-  } catch {
-    return null;
+// ---------------------------------------------------------------------------
+// Document misread correction — the read-PDF runtime half
+// ---------------------------------------------------------------------------
+
+/** How many trailing assistant messages the document-misread detector scans
+ * (the STALL_WINDOW precedent — the hook runs before EVERY model call, so
+ * the scan stays bounded). */
+const DOC_MISS_WINDOW = 16;
+
+/** File extensions the read tool cannot extract as text and read_document
+ * can (.doc/.ppt included — the legacy binary formats fail both tools'
+ * zip readers too, but the CORRECTION still applies: read_document's error
+ * then explains the re-save path instead of a bare "successfully"). */
+const DOC_EXTENSIONS = /\.(pdf|docx?|pptx?)$/i;
+
+/** The read tool's input path — v2.0.11 persists the schema field
+ * (filePath), but the live-diagnosed incident recorded `path`; tolerate
+ * both so the detector matches what storage actually holds. */
+function readInputPath(part) {
+  const input = part?.state?.input;
+  const p = typeof input === "object" && input !== null ? input.path ?? input.filePath : undefined;
+  return typeof p === "string" ? p : "";
+}
+
+/** Detect a document misread awaiting correction in a session's trailing
+ * messages (the session.context shape — {info: {role}, parts: [...]}):
+ * a completed `read` call on a .pdf/.docx/.pptx path that returned a
+ * binary file part, with NO read_document attempt on the same file
+ * afterwards. Returns the correction text (naming the file), or null.
+ * Exported for node tests.
+ *
+ * The FILE PART is the only reliable transcript signal — the server's
+ * "ERROR: Cannot read ... (this model does not support pdf input)"
+ * replacement happens at the SEND layer (in the provider request), while
+ * storage persists the tool's ORIGINAL result with the file part intact
+ * (live-verified against the incident's session_message rows), so the
+ * error text never surfaces through ctx.session.context(). A multimodal
+ * model may have consumed the attachment fine — the correction's
+ * conditional wording keeps that case harmless. The exit rule ignores
+ * read_document's outcome: an ERRED read_document still proves the model
+ * found the right tool (its error carries its own next-step guidance). */
+export function documentReadCorrection(messages, windowSize = DOC_MISS_WINDOW) {
+  const assistants = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
+    const role = m?.info?.role ?? m?.role;
+    if (role === "assistant") assistants.push(m);
   }
-  return renderStallWarning(collectStallSignals(messages), agent);
+  const window = assistants.slice(-windowSize);
+  const parts = window.flatMap((m) => (Array.isArray(m?.parts ?? m?.content) ? m.parts ?? m.content : []));
+  // Last read-on-document call first-seen from the end (the freshest miss).
+  let missIndex = -1;
+  let missName = "";
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    if (!p || typeof p !== "object" || p.type !== "tool" || p.name !== "read") continue;
+    if ((p.state ?? {}).status !== "completed") continue;
+    const path = readInputPath(p);
+    if (!DOC_EXTENSIONS.test(path)) continue;
+    const hasFilePart = Array.isArray(p.state.content) && p.state.content.some((c) => c?.type === "file");
+    if (!hasFilePart) continue;
+    missIndex = i;
+    missName = path.split("/").pop() || path;
+    break;
+  }
+  if (missIndex === -1) return null;
+  const base = missName.toLowerCase();
+  // Already on the right path? A read_document attempt on the SAME file
+  // after the miss retires the correction (different files don't).
+  for (let i = missIndex + 1; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p || typeof p !== "object" || p.type !== "tool" || p.name !== "read_document") continue;
+    const target = readInputPath(p).split("/").pop() ?? "";
+    if (target && target.toLowerCase() === base) return null;
+  }
+  return (
+    `Tool correction: the read tool returned "${missName}" as a binary attachment — if you cannot see ` +
+    "its content, that is expected for text-only models (the \"PDF read successfully\" line is not " +
+    "content). Call read_document with the same path to get the extracted text as markdown. Do NOT " +
+    "extract PDF text via shell — read_document is the supported path."
+  );
 }
 
 /** The user's custom system prompt (General settings) — read from the
@@ -1914,12 +1991,27 @@ export default {
           // swallow the daily PRIMARY agent (DAILY_AGENT_ID), which
           // needs both.
           if (HELPER_AGENT_IDS.has(agent)) return;
+          // Tool-choice guidance for documents & images (the read-PDF
+          // misread story) — a STATIC block, before the user's custom
+          // prompt: harness guidance first, user voice last.
+          event.system.push({type: "text", text: DOCUMENT_TOOL_HINT});
           // The user's custom system prompt (General settings) — after the
           // helper gate so the restricted single-step agents keep their
           // focused prompts, and after everything the server itself
           // assembled (built-in prompt + AGENTS.md / instructions).
           const custom = customSystemPrompt(options);
           if (custom) event.system.push({type: "text", text: custom});
+          // ONE transcript read feeds every transcript-derived block below
+          // (the guide, the stall warning, the document correction) — the
+          // hook runs before EVERY model call, and each consumer used to
+          // pull the full context on its own. Best-effort: a failed read
+          // skips them all for this call, never blocking the model call.
+          let messages = null;
+          try {
+            messages = await ctx.session.context({sessionID: event.sessionID});
+          } catch {
+            // best-effort context enrichment — never block the call
+          }
           // On-demand MCP/plugin configuration guides: the user's latest
           // message asking to configure one (configGuideFor's keyword
           // match) injects the quick manual for every step of that turn —
@@ -1927,11 +2019,13 @@ export default {
           // without this the model wanders into the terminal looking for
           // an `opencode` CLI. An expanded managed command short-circuits
           // (its template already carries the full manual).
-          try {
-            const guide = await configGuide(ctx, event.sessionID);
-            if (guide) event.system.push({type: "text", text: guide});
-          } catch {
-            // best-effort context enrichment — never block the call
+          if (messages) {
+            try {
+              const guide = configGuideFor(messages);
+              if (guide) event.system.push({type: "text", text: guide});
+            } catch {
+              // best-effort context enrichment — never block the call
+            }
           }
           // Restart-orphan acceptances converge HERE first (the sweep is
           // what archives them) — before the note below so an archived
@@ -1947,17 +2041,28 @@ export default {
           } catch {
             // best-effort context enrichment — never block the call
           }
-          // Runtime anti-loop feedback for EXECUTION agents only (plan
-          // is read-only by design; helpers are single-step): computed
-          // from the live transcript on every model call and pushed at
-          // the very END of event.system, after every static block —
-          // the tail is the cache-cheapest place for volatile content.
-          if (isExecutionAgent(agent)) {
+          // Runtime feedback blocks at the very END of event.system, after
+          // every static block — the tail is the cache-cheapest place for
+          // volatile content. Two detectors over the same transcript read:
+          if (messages) {
+            // The document-misread correction (read → PDF/office file part
+            // with no read_document follow-up) applies to EVERY primary
+            // agent — plan is read-only by design and reads documents too.
             try {
-              const warning = await stallWarning(ctx, event.sessionID, agent);
-              if (warning) event.system.push({type: "text", text: warning});
+              const correction = documentReadCorrection(messages);
+              if (correction) event.system.push({type: "text", text: correction});
             } catch {
               // best-effort — never block the call
+            }
+            // The anti-loop stall warning stays EXECUTION-agents-only
+            // (daily sessions legitimately spend many steps reading).
+            if (isExecutionAgent(agent)) {
+              try {
+                const warning = renderStallWarning(collectStallSignals(messages), agent);
+                if (warning) event.system.push({type: "text", text: warning});
+              } catch {
+                // best-effort — never block the call
+              }
             }
           }
         });

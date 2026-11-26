@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 import {useI18n} from "../../hooks/i18n.tsx";
-import type {ChatMessage} from "../../opencode/types.ts";
+import type {ChatMessage} from "../../backend/types.ts";
 import ExitPresence from "../ui/ExitPresence.tsx";
 import {
     TAIL_MIN_SHOW_MS,

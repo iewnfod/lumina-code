@@ -1,6 +1,6 @@
 // The MOBILE entry plants its flag BEFORE the app bundle imports —
 // lib/platform.ts's isMobileApp() keys connection mode + chrome gating
-// off it (see useOpencode's remote branch).
+// off it (see useOpenCode's remote branch).
 window.__LUMINA_MOBILE__ = true;
 
 // The persistence gate — mobile.html loads THIS module first; the app

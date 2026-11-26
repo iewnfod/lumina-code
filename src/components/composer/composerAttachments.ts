@@ -1,4 +1,4 @@
-import type {ChatUserMessage, ComposerAttachment} from "../../opencode/types.ts";
+import type {ChatUserMessage, ComposerAttachment} from "../../backend/types.ts";
 
 /** Hard cap per attachment — data URIs ride inside the prompt JSON. */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;

@@ -36,14 +36,15 @@ import {glassSurface, windowOutline} from "./lib/glass.ts";
 import {isColorDark, withAlpha} from "./lib/color.ts";
 import {isLinux, isCefRuntime, isMobileApp} from "./lib/platform.ts";
 import {appThemeFor, type ChromeTheme} from "./lib/theme.ts";
-import {useOpencode, type ConnectionErrorReason} from "./opencode/useOpencode.ts";
+import {useOpenCode} from "./backend/opencode/useOpenCode.ts";
+import type {ConnectionErrorReason} from "./backend/backend.ts";
 import {sessionMode, setAppMode, gitAvailable, useAppMode, useGitProbe} from "./opencode/appMode.ts";
 import {useSessionFlow} from "./opencode/useSessionFlow.ts";
 import {useDirectoryBranch} from "./opencode/useDirectoryBranch.ts";
 import {useLuminaToolsInstall} from "./opencode/useLuminaTools.ts";
 import {useOfficeToolsInstall} from "./opencode/useOfficeTools.ts";
 import {CatalogProvider} from "./opencode/catalogContext.tsx";
-import {ConnectionProvider, useConnection} from "./opencode/connectionContext.tsx";
+import {ConnectionProvider, useConnection} from "./backend/connectionContext.tsx";
 import {SessionDataProvider, useSessionData} from "./opencode/sessionDataContext.tsx";
 import {ensureSessionSeeded, interruptSessionRun} from "./opencode/useSessionMessages.ts";
 import {useWorktreeDirs} from "./opencode/worktreeSessions.ts";
@@ -52,9 +53,9 @@ import {useKeyboardShortcuts} from "./hooks/useKeyboardShortcuts.ts";
 import {useAppSurfaces} from "./hooks/useAppSurfaces.ts";
 import {requestComposerFocus} from "./hooks/useComposerFocus.ts";
 import {prefetchSessionActivity} from "./opencode/useSessionActivity.ts";
-import type {SessionUsage} from "./opencode/types.ts";
+import type {SessionUsage} from "./backend/types.ts";
 
-/** The mobile remote connection's actionable errors (useOpencode's
+/** The mobile remote connection's actionable errors (useOpenCode's
  * ConnectionErrorReason): shown in the WELCOME screen's status line in
  * the user's language instead of the raw wire message — same keys the
  * login screen used to own, now shared by the connection-stage gate. */
@@ -70,7 +71,7 @@ const CONNECTION_ERROR_TEXT: Record<ConnectionErrorReason, TranslationKey> = {
  * layer through its rounded corners.
  *
  * Split in two since the context refactor: InnerApp is the connection +
- * theme shell (useOpencode, the palette, the three providers), AppBody is
+ * theme shell (useOpenCode, the palette, the three providers), AppBody is
  * everything else — it consumes the contexts (connection / catalog /
  * session data) and hosts the session flow, the surface choreography and
  * the chrome.
@@ -109,7 +110,7 @@ function InnerApp({isMaximized}: {isMaximized: boolean}) {
     const outlineEnabled = useWindowOutline();
 
     // --- OpenCode connection (the context split's base layer) ---
-    const {status: connectionStatus, api, subscribe} = useOpencode();
+    const {status: connectionStatus, api, subscribe} = useOpenCode();
 
     useWindowFirstShow();
 

@@ -4,8 +4,8 @@ import {ScanEye, ShieldCheck} from "lucide-react";
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
-import type {OpencodeModel} from "../../opencode/types.ts";
+import type {OpenCodeBackend} from "../../backend/opencode/index.ts";
+import type {ModelInfo} from "../../backend/types.ts";
 import {whileHoverTap} from "../../lib/motion.ts";
 import {disabledModelKey, useDisabledModels} from "../../hooks/useDisabledModels.ts";
 import {
@@ -48,7 +48,7 @@ const FEATURES: Record<
         titleKey: "Vision model" | "AI permission evaluation";
         descriptionKey: keyof ReturnType<typeof useI18n>;
         emptyKey: keyof ReturnType<typeof useI18n>;
-        filter: (models: OpencodeModel[]) => OpencodeModel[];
+        filter: (models: ModelInfo[]) => ModelInfo[];
         /** Which plugin option the choice lands in ("" clears it). */
         optionOf: (options: LuminaToolsOptions) => string;
         withOption: (model: string) => Partial<LuminaToolsOptions>;
@@ -97,7 +97,7 @@ export default function ToolModelPane({
     onSaved,
 }: {
     feature: ToolModelFeature;
-    api: OpencodeApi | null;
+    api: OpenCodeBackend | null;
     target: GlobalConfigTarget | null;
     rawConfig: string | null;
     configError: boolean;

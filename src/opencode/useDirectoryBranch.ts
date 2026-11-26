@@ -1,7 +1,7 @@
 import {useEffect, useSyncExternalStore} from "react";
 import {debug as logDebug} from "@tauri-apps/plugin-log";
 import {createKeyedStore} from "../lib/moduleStore.ts";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {parseGitHead, shortSha} from "./gitInfo.ts";
 import {
     subscribeWorktreeDirs,
@@ -51,7 +51,7 @@ function notify(): void {
 
 /** Resolve one directory's branch into the store (idempotent; safe to
  *  call per render — an in-flight or settled entry is left alone). */
-export function ensureDirectoryBranch(api: OpencodeApi, directory: string): void {
+export function ensureDirectoryBranch(api: Backend, directory: string): void {
     const entry = entryOf(directory);
     if (entry.loading) return;
 
@@ -97,7 +97,7 @@ export function ensureDirectoryBranch(api: OpencodeApi, directory: string): void
 
 /** Force a re-resolve (focus regain): clears the in-flight guard so the
  *  fetch runs even for a settled main-worktree entry. */
-function refreshDirectoryBranch(api: OpencodeApi, directory: string): void {
+function refreshDirectoryBranch(api: Backend, directory: string): void {
     if (worktreeBindingOf(directory)) {
         ensureDirectoryBranch(api, directory);
         return;
@@ -113,7 +113,7 @@ function refreshDirectoryBranch(api: OpencodeApi, directory: string): void {
  *  directory change; refreshes on window focus and on worktree-record
  *  changes. */
 export function useDirectoryBranch(
-    api: OpencodeApi | null,
+    api: Backend | null,
     directory: string | null,
 ): string | null {
     useSyncExternalStore(entries.subscribe, entries.snapshot, entries.snapshot);

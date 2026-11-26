@@ -10,7 +10,7 @@ import {
     permissionActionLabelKey,
     sortSavedPermissions,
 } from "./permissionModes.ts";
-import type {PermissionRule, SavedPermission} from "./types.ts";
+import type {PermissionRule, SavedPermission} from "../backend/types.ts";
 
 const strict = PERMISSION_MODE_RULES.strict;
 const balanced = PERMISSION_MODE_RULES.balanced;

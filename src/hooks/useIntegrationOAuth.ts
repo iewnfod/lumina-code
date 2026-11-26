@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useState} from "react";
 import {openExternalUrl} from "../lib/openExternal.ts";
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "../opencode/api/index.ts";
-import type {IntegrationOAuthMethod, OAuthAttempt} from "../opencode/types.ts";
+import type {OpenCodeBackend} from "../backend/opencode/index.ts";
+import type {IntegrationOAuthMethod, OAuthAttempt} from "../backend/opencode/index.ts";
 
 /** One OAuth flow's tracked state — bound to its integration + method
  *  while pending. */
@@ -21,7 +21,7 @@ export interface OAuthFlow {
  * attempt server-side. Extracted from ModelSettings.tsx's shell.
  */
 export function useIntegrationOAuth(
-    api: OpencodeApi | null,
+    api: OpenCodeBackend | null,
     onActionError: (message: string | null) => void,
     onBusyChange: (busy: boolean) => void,
     loadIntegrations: () => void,

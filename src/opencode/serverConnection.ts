@@ -164,7 +164,7 @@ function serverErrorMessage(status: number, body: string): string {
  *   network stack (Chromium on Android / NSURLSession on iOS — proxy-
  *   and TLS-sane, no libsoup in sight) and already carries ALL the
  *   app's opencode traffic through this very server origin
- *   (useOpencode's remote branch); the mobile crate deliberately
+ *   (useOpenCode's remote branch); the mobile crate deliberately
  *   registers no HTTP command. The server's middleware answers the
  *   cross-origin preflight for exactly these webview origins.
  */
@@ -202,7 +202,8 @@ async function serverExchange(
 }
 
 /** Shared non-2xx mapping: a `{error}` body becomes the message, the
- * HTTP `status` rides the thrown Error (same contract as OpencodeApi). */
+ * HTTP `status` rides the thrown Error (the same error shape the agent
+ * backend's transport uses, so callers branch on `status` alike). */
 function httpError(status: number, body: string): Error {
     const err = new Error(serverErrorMessage(status, body));
     (err as Error & {status?: number}).status = status;
@@ -259,7 +260,7 @@ export async function deviceLoginLabel(): Promise<string> {
 }
 
 /** Typed client for lumina-code-server's REST API. Errors carry the HTTP
- * `status` on the thrown Error, like OpencodeApi.
+ * `status` on the thrown Error, like the agent backend's transport.
  */
 export class LuminaServerApi {
     // Explicit fields (not constructor parameter properties): node's

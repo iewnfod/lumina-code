@@ -1,8 +1,8 @@
 import {useEffect, useState} from "react";
 import {error as logError} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
-import type {OpencodeAgent, OpencodeModel, OpencodeProvider} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
+import type {AgentInfo, ModelInfo, ProviderInfo} from "../backend/types.ts";
 
 /**
  * A provider whose models come from the free public catalog (OpenCode Zen)
@@ -21,7 +21,7 @@ function isCatalogProvider(settings?: {apiKey?: string}): boolean {
  * unhide the whole free catalog. Retrying bridges the transient; a final
  * empty read surfaces as a failed load (empty picker) instead.
  */
-async function loadProviders(api: OpencodeApi, attempts = 5, delayMs = 1000): Promise<OpencodeProvider[]> {
+async function loadProviders(api: Backend, attempts = 5, delayMs = 1000): Promise<ProviderInfo[]> {
     for (let i = 0; ; i++) {
         const providers = (await api.listProviders()) ?? [];
         if (providers.length > 0) return providers;
@@ -36,7 +36,7 @@ async function loadProviders(api: OpencodeApi, attempts = 5, delayMs = 1000): Pr
  * make `/api/agent` come back empty (or fail), which would otherwise leave the
  * mode picker with nothing to select.
  */
-async function loadAgents(api: OpencodeApi, attempts = 5, delayMs = 1000): Promise<OpencodeAgent[]> {
+async function loadAgents(api: Backend, attempts = 5, delayMs = 1000): Promise<AgentInfo[]> {
     for (let i = 0; ; i++) {
         try {
             const agents = ((await api.listAgents()) ?? []).filter((a) => a.mode === "primary" && !a.hidden);
@@ -66,13 +66,13 @@ async function loadAgents(api: OpencodeApi, attempts = 5, delayMs = 1000): Promi
  * a terminal…) via a revision counter fed by the event bus.
  */
 export function useModelCatalog(
-    api: OpencodeApi | null,
-    subscribe: ((handler: OpencodeEventHandler) => () => void) | null,
+    api: Backend | null,
+    subscribe: ((handler: BackendEventHandler) => () => void) | null,
 ): {
-    models: OpencodeModel[];
+    models: ModelInfo[];
     /** User-selectable modes: primary, non-hidden agents (build/plan/…). */
-    agents: OpencodeAgent[];
-    defaultModel: OpencodeModel | null;
+    agents: AgentInfo[];
+    defaultModel: ModelInfo | null;
     /** True when the ONLY provider is the free catalog — the user has no
      * authenticated provider of their own (drives the picker's empty state). */
     catalogOnly: boolean;
@@ -86,9 +86,9 @@ export function useModelCatalog(
      *  second round trip. */
     loaded: boolean;
 } {
-    const [models, setModels] = useState<OpencodeModel[]>([]);
-    const [agents, setAgents] = useState<OpencodeAgent[]>([]);
-    const [defaultModel, setDefaultModel] = useState<OpencodeModel | null>(null);
+    const [models, setModels] = useState<ModelInfo[]>([]);
+    const [agents, setAgents] = useState<AgentInfo[]>([]);
+    const [defaultModel, setDefaultModel] = useState<ModelInfo | null>(null);
     const [catalogOnly, setCatalogOnly] = useState(false);
     const [loaded, setLoaded] = useState(false);
     const [revision, setRevision] = useState(0);

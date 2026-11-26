@@ -8,7 +8,7 @@ import type {
     FormField,
     FormFieldOption,
     FormRequest,
-} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
 import {fieldVisible, normalize} from "./formLogic.ts";
 import {Card, CardButton, MONO_STYLE} from "./RequestCardChrome.tsx";
 

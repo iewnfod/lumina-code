@@ -1,5 +1,5 @@
-import {isAssistantMessage, isUserMessage} from "../../opencode/types.ts";
-import type {ChatMessage} from "../../opencode/types.ts";
+import {isAssistantMessage, isUserMessage} from "../../backend/types.ts";
+import type {ChatMessage} from "../../backend/types.ts";
 
 /** One finished turn's usage, for the footer's token readout. The two
  * halves deliberately have DIFFERENT aggregation rules (see
@@ -29,7 +29,7 @@ export interface RunFooterInfo {
     /** Token readout; null when no step of the run carried usage. */
     usage: TurnUsage | null;
     /** The user message that started the run (its id keys the per-turn
-     *  edit summary — api.sessionTurnDiff takes it as `from`); null when
+     *  edit summary — the backend's turnDiff takes it as `from`); null when
      *  the run began without a preceding user bubble (imported or
      *  compacted histories). */
     userMessageId: string | null;

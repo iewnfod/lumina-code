@@ -1,8 +1,8 @@
 import {useEffect, useSyncExternalStore} from "react";
 import {debug as logDebug, error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {createKeyedStore} from "../lib/moduleStore.ts";
-import type {OpencodeApi} from "./api/index.ts";
-import {useConnection} from "./connectionContext.tsx";
+import type {Backend} from "../backend/backend.ts";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {worktreeBindingOf} from "./worktreeSessions.ts";
 import {probeWorktreeDrift, syncWorktreeToBranch} from "./worktreeSync.ts";
 import type {WorktreeDriftSnapshot, WorktreeSyncOutcome, WorktreeSyncTarget} from "./worktreeSync.ts";
@@ -55,7 +55,7 @@ function targetOf(directory: string): WorktreeSyncTarget | null {
 /** Spawn the drift probe for one directory (force — re-reads even a
  * settled entry). No-op for unmanaged directories, while a sync runs,
  * and when a newer probe is already in flight. */
-export function refreshWorktreeSync(api: OpencodeApi | null, directory: string | null): void {
+export function refreshWorktreeSync(api: Backend | null, directory: string | null): void {
     if (!api || !directory) return;
     if (!worktreeBindingOf(directory)) return;
     const entry = entryOf(directory);
@@ -92,7 +92,7 @@ export function refreshWorktreeSync(api: OpencodeApi | null, directory: string |
 }
 
 /** Probe only when the directory has no entry yet (mounts). */
-export function ensureWorktreeSync(api: OpencodeApi | null, directory: string | null): void {
+export function ensureWorktreeSync(api: Backend | null, directory: string | null): void {
     if (!api || !directory) return;
     if (!worktreeBindingOf(directory)) return;
     if (entries.peek(directory) !== undefined) return;
@@ -104,7 +104,7 @@ export function ensureWorktreeSync(api: OpencodeApi | null, directory: string | 
  * drift afterwards). No-op returning null for unmanaged directories or
  * while one is already running. */
 export async function syncWorktreeNow(
-    api: OpencodeApi | null,
+    api: Backend | null,
     directory: string | null,
 ): Promise<WorktreeSyncOutcome | null> {
     if (!api || !directory) return null;

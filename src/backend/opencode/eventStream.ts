@@ -1,8 +1,10 @@
 import {warn} from "@tauri-apps/plugin-log";
 
 /**
- * SSE transport for the opencode event bus, split from api.ts (the typed
- * REST client) so each transport lives in one file.
+ * SSE transport for the opencode event bus (the typed REST client lives in
+ * api/, so each transport sits in one file). PRIVATE to the OpenCode
+ * adapter: the wire frames defined here are converted into the contract's
+ * `BackendEvent` (./events.ts) before any consumer sees them.
  */
 
 /**

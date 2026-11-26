@@ -1,6 +1,6 @@
 import {useSyncExternalStore} from "react";
 import {createPersistedStore} from "../lib/persistedStore.ts";
-import type {OpencodeProject} from "./types.ts";
+import type {ProjectInfo} from "../backend/types.ts";
 
 /**
  * The directory → branch bindings for worktree-backed (branch-bound)
@@ -99,13 +99,13 @@ export function useWorktreeDirs(): WorktreeDirs {
  * resolves to null — branch binding is unavailable for it.
  */
 export function projectIdForDirectory(
-    projects: readonly OpencodeProject[] | null | undefined,
+    projects: readonly ProjectInfo[] | null | undefined,
     directory: string | null | undefined,
 ): string | null {
     if (!directory || !projects) return null;
     const matches = projects.filter((p) => p.canonical === directory);
     if (matches.length === 0) return null;
-    const byRecency = (a: OpencodeProject, b: OpencodeProject) =>
+    const byRecency = (a: ProjectInfo, b: ProjectInfo) =>
         (b.time?.updated ?? 0) - (a.time?.updated ?? 0);
     const gitEntries = matches.filter((p) => p.vcs === "git").sort(byRecency);
     if (gitEntries.length > 0) return gitEntries[0].id;

@@ -1,9 +1,9 @@
 import {useCallback, useEffect, useState} from "react";
 import {warn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {SEED_FILE_NAMES, SESSION_MARKER_NAME, SESSIONS_DIR_NAME} from "./defaultWorkspace.ts";
 import {createKeyedStore} from "../lib/moduleStore.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
 
 /**
  * The DAILY side of the workspace panel (opencode/appMode.ts): the
@@ -181,7 +181,7 @@ function shellSafePath(directory: string): string {
  *  The cwd is the workspace itself: the daily panel only mounts for an
  *  OPEN session, and sendFirst has created the folder before that. */
 export async function scanWorkspaceDocuments(
-    api: OpencodeApi,
+    api: Backend,
     directory: string,
 ): Promise<WorkspaceDoc[] | null> {
     try {
@@ -231,7 +231,7 @@ function notify(key: string): void {
     for (const listener of listeners) listener(key);
 }
 
-async function loadDocuments(api: OpencodeApi, directory: string): Promise<void> {
+async function loadDocuments(api: Backend, directory: string): Promise<void> {
     const key = directory;
     const entry = entries.entryOf(key);
     const seq = ++entry.seq;
@@ -248,7 +248,7 @@ async function loadDocuments(api: OpencodeApi, directory: string): Promise<void>
     notify(key);
 }
 
-function scheduleRefresh(api: OpencodeApi, directory: string): void {
+function scheduleRefresh(api: Backend, directory: string): void {
     const entry = entries.peek(directory);
     if (!entry || entry.debounce) return;
     entry.debounce = setTimeout(() => {
@@ -260,7 +260,7 @@ function scheduleRefresh(api: OpencodeApi, directory: string): void {
 
 // --- Module wiring (api singleton + one bus handler) ---
 
-let apiSingleton: OpencodeApi | null = null;
+let apiSingleton: Backend | null = null;
 let busUnsubscribe: (() => void) | null = null;
 
 /** A run ending anywhere in this workspace means documents may have
@@ -273,7 +273,7 @@ function applyDocumentsBusEvent(event: {type: string; data?: unknown}): void {
     for (const key of entries.keys()) scheduleRefresh(api, key);
 }
 
-function ensureWiring(api: OpencodeApi, subscribe: (handler: OpencodeEventHandler) => () => void): void {
+function ensureWiring(api: Backend, subscribe: (handler: BackendEventHandler) => () => void): void {
     if (apiSingleton === api) return;
     apiSingleton = api;
     busUnsubscribe?.();
@@ -286,8 +286,8 @@ function ensureWiring(api: OpencodeApi, subscribe: (handler: OpencodeEventHandle
  *  immediately, activation revalidates, every run end refreshes
  *  (debounced). `null` rows = not scanned yet (loading). */
 export function useWorkspaceDocuments(
-    api: OpencodeApi | null,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend | null,
+    subscribe: (handler: BackendEventHandler) => () => void,
     directory: string | null,
 ): {
     rows: DocRow[] | null;

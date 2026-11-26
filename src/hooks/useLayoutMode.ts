@@ -16,7 +16,7 @@ import {createPersistedStore} from "../lib/persistedStore.ts";
  * This is LAYOUT only — deliberately decoupled from isMobileApp(),
  * which keeps the DEVICE/connection semantics that never change with
  * the layout: the remote frp-route opencode connection
- * (useOpencode/serverConnection/useServerFrp), the system-back page
+ * (useOpenCode/serverConnection/useServerFrp), the system-back page
  * stack (useBackLevel/backStack/PopoverMenu), the hidden window
  * controls, the touch anti-misclick delete surfaces (SessionFolder's
  * row X → TitleBar's ⋯ menu), the soft-keyboard focus guard and the

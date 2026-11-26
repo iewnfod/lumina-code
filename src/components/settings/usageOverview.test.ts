@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import type {ModelUsageStat, SessionStatsInfo} from "../../opencode/types.ts";
+import type {ModelUsageStat, SessionStatsInfo} from "../../backend/types.ts";
 import {
     buildUsageSeries,
     dayWindows,

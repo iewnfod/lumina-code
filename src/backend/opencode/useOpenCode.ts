@@ -2,25 +2,39 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
 import {error, info, warn} from "@tauri-apps/plugin-log";
-import {OpencodeApi} from "./api/index.ts";
+import type {BackendStatus} from "../backend.ts";
+import type {BackendEvent, BackendEventHandler} from "../events.ts";
+import {isMobileApp, remoteCorsOrigins} from "../../lib/platform.ts";
+import {peekMobileConnection} from "../../opencode/mobileConnection.ts";
+import {LuminaServerApi} from "../../opencode/serverConnection.ts";
+import {reseedAllSessions} from "../../opencode/sessionMessageStore.ts";
+import {OpenCodeBackend} from "./api/index.ts";
+import {toBackendEvent} from "./events.ts";
 import {streamServerEvents, type OpencodeEvent} from "./eventStream.ts";
-import {isMobileApp, remoteCorsOrigins} from "../lib/platform.ts";
-import {peekMobileConnection} from "./mobileConnection.ts";
-import {LuminaServerApi} from "./serverConnection.ts";
-import {reseedAllSessions} from "./sessionMessageStore.ts";
 
 /**
- * The OpenCode connection layer.
+ * The OpenCode backend's CONNECTION lifecycle — the hook that brings the
+ * `Backend` handle into existence, and (with the handle itself) the
+ * composition root's only import from this directory (App.tsx).
  *
- * The Rust side owns the server lifecycle (spawn `opencode serve` on a free
- * loopback port with a password we set, wait for readiness, kill on app
- * exit — see src-tauri/src/opencode.rs). This hook starts it, builds the API
- * client + auth token from the returned connection, and opens the event
- * stream (fetch-based SSE because the server requires an Authorization
- * header; see api.ts).
+ * DESKTOP: the Rust shell owns the server process (spawn `opencode serve`
+ * on a free loopback port with a password we set, wait for readiness, kill
+ * on app exit — src-tauri/src/opencode). This hook starts it, builds the
+ * REST client from the returned connection, and opens the event stream
+ * (fetch-based SSE: the server requires an Authorization header).
+ *
+ * MOBILE: no local server exists — the whole desktop tree talks to the
+ * DESKTOP's OpenCode through lumina-code-server's frp route (credentials
+ * from the server's exchange, a liveness-first connect and a credential
+ * watch — the remote branch below).
+ *
+ * THE EVENT BOUNDARY lives here too: every wire frame goes through
+ * toBackendEvent() before it reaches a handler, so subscribers only ever
+ * see the contract's `BackendEvent` — frames the frontend does not consume
+ * are dropped at the door.
  */
 
-/** Mirrors src-tauri/src/opencode.rs `OpencodeConnection`. */
+/** Mirrors src-tauri/src/opencode/mod.rs `OpencodeConnection`. */
 interface OpencodeConnection {
     baseUrl: string;
     port: number;
@@ -29,40 +43,39 @@ interface OpencodeConnection {
     password: string;
 }
 
-/** Mirrors src-tauri/src/opencode.rs `OpencodeStatus`. */
+/** Mirrors src-tauri/src/opencode/mod.rs `OpencodeStatus`. */
 interface OpencodeStatusPayload {
     state: "starting" | "running" | "exited" | "error";
     message: string;
 }
 
-/** Why a mobile remote connection failed — the welcome screen maps
- * these to i18n keys (App.tsx) so the error line is actionable in the
- * user's language instead of the raw wire message. */
-export type ConnectionErrorReason = "no-desktop" | "desktop-offline";
-
-export type OpencodeStatus =
-    | {state: "connecting"}
-    | {state: "connected"; baseUrl: string; version: string | null}
-    | {state: "error"; message: string; reason?: ConnectionErrorReason};
-
-export type OpencodeEventHandler = (event: OpencodeEvent) => void;
-
-export function useOpencode(): {
-    status: OpencodeStatus;
-    api: OpencodeApi | null;
-    /** Register a server-event handler; returns its unsubscribe fn. */
-    subscribe: (handler: OpencodeEventHandler) => () => void;
+export function useOpenCode(): {
+    status: BackendStatus;
+    api: OpenCodeBackend | null;
+    /** Register a backend-event handler; returns its unsubscribe fn. The
+     *  handler set is app-lifetime — it outlives connection instances, so a
+     *  handler registered once keeps receiving across reconnects and
+     *  credential rotations (the stores re-seed through the CURRENT handle). */
+    subscribe: (handler: BackendEventHandler) => () => void;
 } {
-    const [status, setStatus] = useState<OpencodeStatus>({state: "connecting"});
-    const [api, setApi] = useState<OpencodeApi | null>(null);
-    const handlersRef = useRef(new Set<OpencodeEventHandler>());
+    const [status, setStatus] = useState<BackendStatus>({state: "connecting"});
+    const [api, setApi] = useState<OpenCodeBackend | null>(null);
+    const handlersRef = useRef(new Set<BackendEventHandler>());
 
-    const subscribe = useCallback((handler: OpencodeEventHandler) => {
+    const subscribe = useCallback((handler: BackendEventHandler) => {
         handlersRef.current.add(handler);
         return () => {
             handlersRef.current.delete(handler);
         };
     }, []);
+
+    // THE EVENT BOUNDARY: one wire frame → one contract event (or nothing),
+    // fanned out to every registered handler.
+    const dispatch = (frame: OpencodeEvent): void => {
+        const event: BackendEvent | null = toBackendEvent(frame);
+        if (!event) return;
+        for (const handler of handlersRef.current) handler(event);
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -74,8 +87,8 @@ export function useOpencode(): {
         // once connected we ask the server ITSELF via GET /api/info and
         // refine the status in place. Cosmetic on the local shell (same
         // number), the honest source on remote.
-        const settleServerVersion = (client: OpencodeApi) => {
-            client.serverInfo().then((info) => {
+        const settleServerVersion = (client: OpenCodeBackend) => {
+            client.info().then((info) => {
                 if (cancelled) return;
                 setStatus((prev) => (prev.state === "connected" ? {...prev, version: info.version} : prev));
             }).catch((e) => {
@@ -134,17 +147,15 @@ export function useOpencode(): {
                     const build = (connect: {routeId: string; password: string}) => {
                         const baseUrl = `${conn.url}/t/${connect.routeId}`;
                         const authorization = `Basic ${btoa(`opencode:${connect.password}`)}`;
-                        return new OpencodeApi(baseUrl, authorization);
+                        return new OpenCodeBackend(baseUrl, authorization);
                     };
-                    const openStream = (client: OpencodeApi) => {
+                    const openStream = (client: OpenCodeBackend) => {
                         abortStream?.abort();
                         abortStream = new AbortController();
                         streamServerEvents(
                             client.baseUrl,
                             client.authorization,
-                            (event) => {
-                                for (const handler of handlersRef.current) handler(event);
-                            },
+                            dispatch,
                             abortStream.signal,
                             () => {
                                 // Reconnect heal: bus frames eaten by the
@@ -177,10 +188,9 @@ export function useOpencode(): {
                     for (;;) {
                         if (cancelled) return;
                         try {
-                            // Liveness probe only — the body is ignored,
-                            // so fetch the smallest possible list (the
-                            // full fetch is ~300KB over the frp route).
-                            await client.listSessions(1);
+                            // Liveness probe only — the body is ignored
+                            // (the full list is ~300KB over the frp route).
+                            await client.ping();
                             break;
                         } catch (e) {
                             if (cancelled) return;
@@ -224,7 +234,7 @@ export function useOpencode(): {
                             try {
                                 // Liveness/401 watch — body ignored, keep
                                 // the probe cheap (frp route, every 30s).
-                                await client.listSessions(1);
+                                await client.ping();
                             } catch (e) {
                                 if (cancelled) return;
                                 if ((e as {status?: number}).status !== 401) continue;
@@ -257,16 +267,14 @@ export function useOpencode(): {
                 if (cancelled) return;
 
                 const authorization = `Basic ${btoa(`opencode:${conn.password}`)}`;
-                const client = new OpencodeApi(conn.baseUrl, authorization);
+                const client = new OpenCodeBackend(conn.baseUrl, authorization);
 
                 // Event bus: dispatch every frame to the registered handlers.
                 abortStream = new AbortController();
                 streamServerEvents(
                     conn.baseUrl,
                     authorization,
-                    (event) => {
-                        for (const handler of handlersRef.current) handler(event);
-                    },
+                    dispatch,
                     abortStream.signal,
                 ).catch((e) => {
                     if (!cancelled) error(`Event stream ended: ${e}`).catch(() => {});
@@ -279,8 +287,8 @@ export function useOpencode(): {
 
                 // One read to validate the API path; the chat view consumes
                 // the rest later.
-                client.listSessions().then((sessions) => {
-                    info(`OpenCode reports ${sessions?.length ?? 0} existing session(s)`).catch(() => {});
+                client.listSessions().then(({sessions}) => {
+                    info(`OpenCode reports ${sessions.length} existing session(s)`).catch(() => {});
                 }).catch((e) => {
                     error(`Failed to list OpenCode sessions: ${e}`).catch(() => {});
                 });

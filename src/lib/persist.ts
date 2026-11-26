@@ -1,5 +1,5 @@
 import {error as logError} from "@tauri-apps/plugin-log";
-import type {SessionModelRef} from "../opencode/types.ts";
+import type {SessionModelRef} from "../backend/types.ts";
 import {createPersistedStore} from "./persistedStore.ts";
 
 /**

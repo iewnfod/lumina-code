@@ -3,7 +3,7 @@ import {openPath} from "@tauri-apps/plugin-opener";
 import {warn} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {
     docstructSidecarPath,
     docstructStale,

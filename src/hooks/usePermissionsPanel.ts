@@ -1,9 +1,9 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {error as logError, info as logInfo} from "@tauri-apps/plugin-log";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {useAppMode} from "../opencode/appMode.ts";
 import {resolveDefaultWorkspace} from "../opencode/defaultWorkspace.ts";
-import type {OpencodeApi} from "../opencode/api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {projectIdForDirectory} from "../opencode/worktreeSessions.ts";
 import {
     readProjectPermissions,
@@ -14,7 +14,7 @@ import {
     sortSavedPermissions,
     type PermissionModeId,
 } from "../opencode/permissionModes.ts";
-import type {SavedPermission} from "../opencode/types.ts";
+import type {SavedPermission} from "../backend/types.ts";
 
 /**
  * The permission picker's STATE half (the picker itself lives in
@@ -179,7 +179,7 @@ export function usePermissionsPanel(directory: string | null): PermissionsPanelS
     }, [api, directory, subscribe]);
 
     const switchMode = useCallback(async (next: PermissionModeId) => {
-        const a: OpencodeApi | null = api;
+        const a: Backend | null = api;
         if (!a || !directory || switchingRef.current) return;
         switchingRef.current = true;
         setSwitching(true);
@@ -205,7 +205,7 @@ export function usePermissionsPanel(directory: string | null): PermissionsPanelS
     }, [api, directory]);
 
     const revoke = useCallback(async (id: string) => {
-        const a: OpencodeApi | null = api;
+        const a: Backend | null = api;
         if (!a) return;
         // Optimistic remove; restore on failure unless it was already gone.
         const prev = saved;

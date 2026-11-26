@@ -1,5 +1,5 @@
 import {info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {ShellRunner} from "../backend/backend.ts";
 
 /**
  * The dev-mode NON-REPO directory check: whether a directory the user
@@ -24,7 +24,7 @@ import type {OpencodeApi} from "./api/index.ts";
  * broken probe is not evidence of a plain folder and must not block a
  * directory choice. */
 export async function probeDirectoryInRepo(
-    api: OpencodeApi,
+    api: ShellRunner,
     directory: string,
 ): Promise<boolean | null> {
     const command = "git rev-parse --is-inside-work-tree";
@@ -51,7 +51,7 @@ export interface InitGitRepoResult {
  * config decides the branch name; no first commit, nothing staged).
  * Never throws: failures fold into `{ok:false}` with git's output. */
 export async function initGitRepo(
-    api: OpencodeApi,
+    api: ShellRunner,
     directory: string,
 ): Promise<InitGitRepoResult> {
     const command = "git init";

@@ -4,7 +4,7 @@ import type {
     PermissionDecision,
     PermissionRequest,
     SavedPermission,
-} from "../types.ts";
+} from "../../types.ts";
 import {ApiTransport} from "./transport.ts";
 
 /**
@@ -28,7 +28,7 @@ export interface RequestApi {
 }
 
 /** The requests domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const requestsApi: RequestApi & ThisType<ApiTransport> = {
     /** Pending permission requests across ALL sessions — seeds requests
      *  that were pending before the event stream connected. The response

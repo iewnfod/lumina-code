@@ -1,5 +1,5 @@
 import {Brain} from "lucide-react";
-import type {AssistantReasoningPart} from "../../opencode/types.ts";
+import type {AssistantReasoningPart} from "../../backend/types.ts";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {useFollowBottom} from "../../hooks/useFollowBottom.ts";
 import {fadeClasses} from "../../hooks/useScrollEdges.ts";

@@ -1,7 +1,7 @@
 import {useEffect} from "react";
 import {info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {isMobileApp} from "../lib/platform.ts";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {readGlobalConfig} from "../opencode/configFiles.ts";
 import {useMobileConnection} from "../opencode/mobileConnection.ts";
 import {LuminaServerApi, useServerConnection} from "../opencode/serverConnection.ts";
@@ -17,6 +17,7 @@ import {
     type SyncedKeyIo,
 } from "../opencode/settingsSync.ts";
 import {ensureLuminaToolsPlugin} from "../opencode/useLuminaTools.ts";
+import {asOpenCode} from "../backend/opencode/index.ts";
 import {modelVisibilityIo} from "./useDisabledModels.ts";
 import {sessionPinsIo} from "./useSessionPins.ts";
 
@@ -70,21 +71,31 @@ export function useSettingsSync(): void {
         if (!api || !url || !token) return;
 
         const client = new LuminaServerApi(url, token);
+        // The plugin-backed keys live in OpenCode's own config document (the
+        // lumina-tools plugin entry). A backend that is not OpenCode has no
+        // such document: its io rejects, which pluginOptionIo reads as
+        // "local unavailable" — the engine skips those keys.
+        const oc = asOpenCode(api);
+        const unavailable = (): Promise<never> =>
+            Promise.reject(new Error("no OpenCode config document on this backend"));
+        const readDoc = () => (oc ? readGlobalConfig(oc) : unavailable());
+        const ensure = (options?: Parameters<typeof ensureLuminaToolsPlugin>[1]) =>
+            oc ? ensureLuminaToolsPlugin(oc, options) : unavailable();
         const io: Record<SyncedKey, SyncedKeyIo> = {
             systemPrompt: pluginOptionIo(
                 "systemPrompt",
-                () => readGlobalConfig(api),
-                (options) => ensureLuminaToolsPlugin(api, options),
+                readDoc,
+                ensure,
             ),
             visionModel: pluginOptionIo(
                 "visionModel",
-                () => readGlobalConfig(api),
-                (options) => ensureLuminaToolsPlugin(api, options),
+                readDoc,
+                ensure,
             ),
             permissionJudge: pluginOptionIo(
                 "permissionJudge",
-                () => readGlobalConfig(api),
-                (options) => ensureLuminaToolsPlugin(api, options),
+                readDoc,
+                ensure,
             ),
             modelVisibility: modelVisibilityIo(),
             sessionPins: sessionPinsIo(),

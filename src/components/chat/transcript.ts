@@ -1,4 +1,4 @@
-import {isAssistantMessage, isModelSwitched, type ChatAssistantMessage, type ChatMessage, type SessionModelRef} from "../../opencode/types.ts";
+import {isAssistantMessage, isModelSwitched, type ChatAssistantMessage, type ChatMessage, type SessionModelRef} from "../../backend/types.ts";
 import {visibleStepError} from "./messageParts.ts";
 
 /**

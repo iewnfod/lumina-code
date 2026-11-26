@@ -31,7 +31,6 @@
     "@heroui/react": "^3.2.6",
     "@heroui/styles": "^3.2.6",
     "@lexical/react": "^0.51.0",
-    "@opencode-ai/sdk": "1.18.31",
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/api": "~2.11.1",
     "@tauri-apps/plugin-dialog": "~2.7.3",

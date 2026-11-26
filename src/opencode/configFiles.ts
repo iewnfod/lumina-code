@@ -1,5 +1,5 @@
-import type {OpencodeApi} from "./api/index.ts";
-import type {OpencodeConfigEntry} from "./types.ts";
+import type {OpenCodeBackend} from "../backend/opencode/index.ts";
+import type {OpencodeConfigEntry} from "../backend/opencode/index.ts";
 
 /**
  * Where the global opencode.json lives, derived from `GET /api/config`
@@ -38,7 +38,7 @@ export function globalConfigTarget(entries: OpencodeConfigEntry[]): GlobalConfig
  *  "absent"; rewriting on that assumption would clobber a config we
  *  failed to read). node-testable via a fake api. */
 export async function readGlobalConfig(
-    api: OpencodeApi,
+    api: OpenCodeBackend,
 ): Promise<{target: GlobalConfigTarget; text: string | null} | null> {
     const entries = await api.listConfigEntries();
     const target = globalConfigTarget(entries ?? []);

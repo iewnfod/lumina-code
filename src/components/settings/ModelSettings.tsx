@@ -4,9 +4,9 @@ import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/p
 import {ArrowLeft, RefreshCw} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useScrollEdges, fadeClasses} from "../../hooks/useScrollEdges.ts";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
 import {serializeConfigWrite} from "../../opencode/pluginConfigShared.ts";
-import type {IntegrationInfo} from "../../opencode/types.ts";
+import type {Backend} from "../../backend/backend.ts";
+import {asOpenCode, type IntegrationInfo} from "../../backend/opencode/index.ts";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {useBackLevel} from "../../hooks/useBackLevel.ts";
 import {usePhoneLayout} from "../../hooks/useLayoutMode.ts";
@@ -73,9 +73,15 @@ const DRAFT_DEF: CustomProviderDef = {
 export default function ModelSettings({
     api,
 }: {
-    api: OpencodeApi | null;
+    api: Backend | null;
 }) {
     const colors = useColors();
+    // The provider catalog, the credential flows and the config document
+    // this pane edits are OpenCode's own (the host-specific surface) —
+    // narrowed ONCE here and handed to the host-specific children. With any
+    // other backend `oc` is null: nothing loads and every such action stays
+    // disabled, exactly like a disconnected backend.
+    const oc = asOpenCode(api);
     const t = useI18n();
     const mobile = usePhoneLayout();
     // Conditional edge fades for the DETAIL pane's scroller (desktop).
@@ -97,18 +103,18 @@ export default function ModelSettings({
     const [actionError, setActionError] = useState<string | null>(null);
 
     const loadIntegrations = useCallback(() => {
-        api?.listIntegrations().then((list) => {
+        oc?.listIntegrations().then((list) => {
             setIntegrations(list);
             setLoadFailed(false);
         }).catch((e) => {
             setLoadFailed(true);
             logError(`Failed to list integrations: ${e}`).catch(() => {});
         });
-    }, [api]);
+    }, [oc]);
 
     const loadConfig = useCallback(() => {
-        if (!api) return;
-        readGlobalConfig(api).then((doc) => {
+        if (!oc) return;
+        readGlobalConfig(oc).then((doc) => {
             setTarget(doc?.target ?? null);
             if (!doc) return;
             // null (absent) and "" (empty file) both mean "create on
@@ -120,7 +126,7 @@ export default function ModelSettings({
             setConfigError(true);
             logError(`Failed to read global config: ${e}`).catch(() => {});
         });
-    }, [api]);
+    }, [oc]);
 
     // Load on mount; unmounting (leaving the pane) resets state.
     useEffect(() => {
@@ -147,7 +153,7 @@ export default function ModelSettings({
     // the list (the desktop short-circuits inside the hook).
     useBackLevel(mobile && selected != null, () => setSelected(null));
 
-    const {oauth, startOAuth, cancelOAuth} = useIntegrationOAuth(api, setActionError, setBusy, loadIntegrations);
+    const {oauth, startOAuth, cancelOAuth} = useIntegrationOAuth(oc, setActionError, setBusy, loadIntegrations);
 
     // Provider-level disable records (set by ProviderDetail's header
     // switch) — the nav dot reads them: red = disabled.
@@ -196,14 +202,14 @@ export default function ModelSettings({
     const writeCustomConfig = async (
         build: (freshText: string) => string | null,
     ): Promise<string | null> => {
-        if (!api || !target) return "no-target";
+        if (!oc || !target) return "no-target";
         try {
             await serializeConfigWrite(async () => {
-                const doc = await readGlobalConfig(api);
+                const doc = await readGlobalConfig(oc);
                 if (!doc) throw new Error("no-config-target");
                 const text = build(doc.text ?? "");
                 if (text === null) throw new Error("jsonc");
-                await api.writeTextFile(doc.target.file, text);
+                await oc.writeTextFile(doc.target.file, text);
             });
             return null;
         } catch (e) {
@@ -215,7 +221,7 @@ export default function ModelSettings({
     };
 
     const saveCustomDef = (def: CustomProviderDef) => {
-        if (!api || !target) return;
+        if (!oc || !target) return;
         if (validateCustomProvider(def) !== null) {
             setActionError(t["Custom provider ID, Base URL and at least one model are required"]);
             return;
@@ -236,7 +242,7 @@ export default function ModelSettings({
     };
 
     const removeCustomDef = (id: string) => {
-        if (!api || !target) return;
+        if (!oc || !target) return;
         setBusy(true);
         writeCustomConfig((fresh) => removeCustomProvider(fresh, id)).then((err) => {
             if (err === "jsonc") {
@@ -281,7 +287,7 @@ export default function ModelSettings({
                 integration={selectedIntegration}
                 oauth={oauth?.integrationId === selectedIntegration.id ? oauth : null}
                 busy={busy}
-                api={api}
+                api={oc}
                 onActionError={setActionError}
                 onCancelOAuth={cancelOAuth}
                 onStartOAuth={(method) => startOAuth(selectedIntegration.id, method)}
@@ -331,7 +337,7 @@ export default function ModelSettings({
     ) : selected.kind === "vision" ? (
         <ToolsPane
             feature="vision"
-            api={api}
+            api={oc}
             target={target}
             rawConfig={rawConfig}
             configError={configError}
@@ -343,7 +349,7 @@ export default function ModelSettings({
         <>
             <ToolsPane
                 feature="judge"
-                api={api}
+                api={oc}
                 target={target}
                 rawConfig={rawConfig}
                 configError={configError}

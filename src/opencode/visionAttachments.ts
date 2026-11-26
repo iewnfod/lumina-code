@@ -1,8 +1,9 @@
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {createPersistedStore} from "../lib/persistedStore.ts";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
+import {asOpenCode} from "../backend/opencode/index.ts";
 import {globalConfigTarget} from "./configFiles.ts";
-import type {ComposerAttachment, OpencodeModel, SessionModelRef} from "./types.ts";
+import type {ComposerAttachment, ModelInfo, SessionModelRef} from "../backend/types.ts";
 
 /**
  * Attachment divert for text-only models (the vision tool's sending
@@ -19,7 +20,7 @@ import type {ComposerAttachment, OpencodeModel, SessionModelRef} from "./types.t
  * image paths).
  *
  * Pure planning lives here next to its consumers' domain; the disk
- * write goes through OpencodeApi (the single server-access point).
+ * write goes through the `Backend` handle (the single backend-access point).
  */
 
 /**
@@ -29,7 +30,7 @@ import type {ComposerAttachment, OpencodeModel, SessionModelRef} from "./types.t
  * "capable" and keep the current inline behavior (zero regression).
  */
 export function modelAcceptsImages(
-    models: OpencodeModel[],
+    models: ModelInfo[],
     ref: SessionModelRef | null,
 ): boolean | null {
     if (!ref) return null;
@@ -191,12 +192,18 @@ const configDirStore = createPersistedStore<string | null>({
  * nothing is known at all (the caller then keeps attachments inline). */
 let sessionConfigDirectory: string | null = null;
 
-async function configDirectory(api: OpencodeApi): Promise<string | null> {
+async function configDirectory(api: Backend): Promise<string | null> {
     if (sessionConfigDirectory) return sessionConfigDirectory;
+    // The divert target is OpenCode-specific — a folder beside the backend's
+    // OWN config documents, a location only that backend can name (the
+    // images exist to feed its vision tool). Any other backend: nothing to
+    // divert to, and the caller keeps the attachments inline.
+    const oc = asOpenCode(api);
+    if (!oc) return null;
     const remembered = configDirStore.get();
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            const entries = await api.listConfigEntries();
+            const entries = await oc.listConfigEntries();
             const target = globalConfigTarget(entries ?? []);
             const directory = target?.directory ?? null;
             if (directory != null) {
@@ -235,7 +242,7 @@ export async function divertAttachmentsForSend({
     attachments,
     acceptsImages,
 }: {
-    api: OpencodeApi | null;
+    api: Backend | null;
     attachments: ComposerAttachment[];
     acceptsImages: boolean | null;
 }): Promise<{inline: ComposerAttachment[]; note: string | null}> {

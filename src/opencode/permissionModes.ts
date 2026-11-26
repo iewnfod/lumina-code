@@ -1,4 +1,4 @@
-import type {PermissionRule, SavedPermission} from "./types.ts";
+import type {PermissionRule, SavedPermission} from "../backend/types.ts";
 import type {TranslationKey} from "../i18n/en-us.ts";
 
 /**

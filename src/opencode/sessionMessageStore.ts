@@ -1,20 +1,21 @@
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
-import {fileRefToPromptFile, OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
+import {fileRefToPromptFile} from "../backend/types.ts";
 import {createKeyedStore} from "../lib/moduleStore.ts";
 import {appendUserMessage, applyEvent, applyOlderPage, applySeedPage, backfillSubagentLink, dropFromBoundary, needsSubagentBackfill} from "./messageStore.ts";
 import {dropPendingCommands, recordPendingCommand} from "./pendingCommands.ts";
 import {getQueuedPrompts, seedSessionQueue, type QueuedPrompt} from "./promptQueue.ts";
-import {nextLocalId} from "./chatMessages.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
+import {nextLocalId} from "../backend/chatMessages.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
 import type {
     ChatMessage,
     ChatUserMessage,
     ComposerAttachment,
     ComposerFileRef,
-    EventMap,
     PendingCommand,
     UserMessageFile,
-} from "./types.ts";
+} from "../backend/types.ts";
+import type {EventMap} from "../backend/events.ts";
 
 /**
  * The module-level MESSAGE STORE — one message list per session, the
@@ -256,7 +257,7 @@ export function settleExpeditedBubble(sessionId: string, outcome: "sent" | "fail
  *  truth — this is the path that heals a remote client's queue after an
  *  SSE gap, and what makes the queue visible on a device that never
  *  composed it). */
-export function requestSeed(api: OpencodeApi, sessionId: string): void {
+export function requestSeed(api: Backend, sessionId: string): void {
     const entry = entryOf(sessionId);
     const seq = ++entry.seq;
     void seedSessionQueue(api, sessionId);
@@ -292,15 +293,15 @@ export function requestSeed(api: OpencodeApi, sessionId: string): void {
  *  the next seed; the link then survives later re-seeds via mergePart's
  *  metadata rescue. */
 function backfillSubagentLinks(
-    api: OpencodeApi,
+    api: Backend,
     sessionId: string,
     entry: SessionEntry,
     seq: number,
 ): void {
     if (!needsSubagentBackfill(entry.messages)) return;
-    api.listSessions().then((sessions) => {
+    api.listSessions().then(({sessions}) => {
         if (seq !== entry.seq) return; // superseded — the newer seed re-runs this
-        const next = backfillSubagentLink(entry.messages, sessionId, sessions ?? []);
+        const next = backfillSubagentLink(entry.messages, sessionId, sessions);
         if (next !== entry.messages) {
             entry.messages = next;
             notify(sessionId);
@@ -315,7 +316,7 @@ function backfillSubagentLinks(
  *  hook's loadOlder. Resolves when the request settles (loading state
  *  stays the hook's); null = nothing to load (no entry / no cursor).
  *  Merging + notifying live here next to the entry they mutate. */
-export function loadOlderPage(api: OpencodeApi, sessionId: string): Promise<void> | null {
+export function loadOlderPage(api: Backend, sessionId: string): Promise<void> | null {
     const entry = entries.peek(sessionId);
     if (!entry || entry.cursor === null) return null;
     return api.listMessagesPage(sessionId, entry.cursor).then((page) => {
@@ -335,7 +336,7 @@ export function loadOlderPage(api: OpencodeApi, sessionId: string): Promise<void
  *  mounting the session's view renders its first frame from the store
  *  with no server round-trip. No-op for already-seeded sessions and
  *  while disconnected. */
-export function ensureSessionSeeded(api: OpencodeApi | null, sessionId: string): void {
+export function ensureSessionSeeded(api: Backend | null, sessionId: string): void {
     if (!api) return;
     const entry = entryOf(sessionId);
     if (entry.seeded) return;
@@ -347,7 +348,7 @@ export function ensureSessionSeeded(api: OpencodeApi | null, sessionId: string):
  *  gone for good — pulling each tracked session's newest page rebuilds
  *  the tail from the server's settled truth. The seq guard inside
  *  requestSeed makes this race-free against in-flight seeds.) */
-export function reseedAllSessions(api: OpencodeApi | null): void {
+export function reseedAllSessions(api: Backend | null): void {
     if (!api) return;
     for (const sessionId of entries.keys()) {
         requestSeed(api, sessionId);
@@ -373,8 +374,8 @@ export function prepareCommandSubmission(
  *  identity change is a reconnect — the handler must seed through the
  *  CURRENT client, never a dead one). */
 let busUnsubscribe: (() => void) | null = null;
-let busApi: OpencodeApi | null = null;
-export function ensureBus(subscribe: (handler: OpencodeEventHandler) => () => void, api: OpencodeApi | null) {
+let busApi: Backend | null = null;
+export function ensureBus(subscribe: (handler: BackendEventHandler) => () => void, api: Backend | null) {
     busApi = api;
     if (busUnsubscribe) return;
     busUnsubscribe = subscribe((event) => {
@@ -415,7 +416,7 @@ export function ensureBus(subscribe: (handler: OpencodeEventHandler) => () => vo
                 // The row is gone from the queue — either the queue fold
                 // (useSessions' global handler) already processed THIS
                 // frame (handlers run in registration order over
-                // useOpencode's Set, and a session created mid-app — the
+                // useOpenCode's Set, and a session created mid-app — the
                 // welcome-screen first send — mounts ChatView AFTER the
                 // sessions hook subscribed), or this client never held
                 // the row at all (another client composed it). No content

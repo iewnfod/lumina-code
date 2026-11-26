@@ -4,7 +4,7 @@ import {info as logInfo} from "@tauri-apps/plugin-log";
 import {useTranscriptScroll} from "../../hooks/useTranscriptScroll.ts";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {useCatalog} from "../../opencode/catalogContext.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {usePendingRequests, useSessionData, useSessionTranscript} from "../../opencode/sessionDataContext.tsx";
 import {useSessionStopping} from "../../opencode/sessionStopping.ts";
 import {
@@ -20,7 +20,7 @@ import type {
     ComposerAttachment,
     ComposerFileRef,
     PendingCommand,
-} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
 import {appendExpeditedBubble, dropOptimisticBubble, settleExpeditedBubble} from "../../opencode/useSessionMessages.ts";
 import {filesFromMessage} from "../composer/composerAttachments.ts";
 import {useComposerSelection} from "../composer/selectionContext.tsx";

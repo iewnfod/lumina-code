@@ -5,7 +5,7 @@ import {useI18n} from "../../hooks/i18n.tsx";
 import Hint from "../ui/Hint.tsx";
 import {ProviderAvatar} from "./modelSettingsChrome.tsx";
 import type {CustomProviderDef} from "./modelConfig.ts";
-import type {IntegrationInfo} from "../../opencode/types.ts";
+import type {IntegrationInfo} from "../../backend/opencode/index.ts";
 
 /**
  * The Model pane's provider NAV rail content — the grouped rows

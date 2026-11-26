@@ -2,8 +2,8 @@ import {useEffect, useState, type ReactNode} from "react";
 import {Box} from "lucide-react";
 import {error as logError} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
-import type {OpencodeModel} from "../../opencode/types.ts";
+import type {Backend} from "../../backend/backend.ts";
+import type {ModelInfo} from "../../backend/types.ts";
 import {providerAvatarColor} from "./modelConfig.ts";
 
 /**
@@ -133,11 +133,11 @@ export function ProviderAvatar({name, providerId, custom, size = 24}: {
  *  change (ProviderDetail passes the integration's connections so a
  *  fresh credential refetches its models). */
 export function useModelsList(
-    api: OpencodeApi | null,
-    filter: (models: OpencodeModel[]) => OpencodeModel[],
+    api: Backend | null,
+    filter: (models: ModelInfo[]) => ModelInfo[],
     deps: unknown[] = [],
-): {models: OpencodeModel[] | null; modelsFailed: boolean} {
-    const [models, setModels] = useState<OpencodeModel[] | null>(null);
+): {models: ModelInfo[] | null; modelsFailed: boolean} {
+    const [models, setModels] = useState<ModelInfo[] | null>(null);
     const [modelsFailed, setModelsFailed] = useState(false);
     useEffect(() => {
         if (!api) return;

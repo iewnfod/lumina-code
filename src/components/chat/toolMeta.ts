@@ -20,7 +20,7 @@ import {
     Wrench,
     type LucideIcon,
 } from "lucide-react";
-import type {AssistantToolPart} from "../../opencode/types.ts";
+import type {AssistantToolPart} from "../../backend/types.ts";
 import type {TranslationKey} from "../../hooks/i18n.tsx";
 
 /** Shared error accent for failed tools and failed model steps alike.

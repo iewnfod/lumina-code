@@ -7,7 +7,7 @@
 export const UPLOAD_TIMEOUT_MS = 120_000;
 
 /**
- * The transport base of the opencode REST client library (src/opencode/api/):
+ * The transport base of the opencode REST client library (src/backend/opencode/api/):
  * credentials + the raw fetch plumbing every endpoint domain (sessions,
  * vcs, shell, catalog, requests, integrations, config, fs) builds on via
  * the mixin chain assembled in index.ts.
@@ -27,17 +27,25 @@ export const UPLOAD_TIMEOUT_MS = 120_000;
  * prototype in index.ts) must reach them — TypeScript's protected cannot
  * cross the object-literal boundary. They are @internal: never call
  * request/requestRaw/locationQuery/… from outside this directory; the
- * consumer surface is `OpencodeApi`'s domain methods only.
+ * consumer surface is `OpenCodeBackend`'s domain methods only.
  */
 export class ApiTransport {
-    constructor(
-        /** Public on purpose: remote consumers need the base URL +
-         * authorization — the frp engine derives the local port +
-         * password from them (hooks/useServerFrp.ts), and the mobile
-         * branch rebuilds the stream on credential rotation. */
-        public readonly baseUrl: string,
-        public readonly authorization: string,
-    ) {}
+    /** Public on purpose: remote consumers need the base URL +
+     *  authorization — the frp engine derives the local port + password
+     *  from them (hooks/useServerFrp.ts), and the mobile branch rebuilds
+     *  the stream on credential rotation. */
+    public readonly baseUrl: string;
+    public readonly authorization: string;
+
+    // Assigned explicitly rather than as constructor parameter
+    // properties: node:test loads this module through the strip-only type
+    // loader (openCodeBackend.test.ts scripts its fetch), and parameter
+    // properties need generated runtime code that mode refuses — the
+    // serverConnection.ts precedent.
+    constructor(baseUrl: string, authorization: string) {
+        this.baseUrl = baseUrl;
+        this.authorization = authorization;
+    }
 
     public async request<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
         const json = await this.requestRaw<unknown>(path, init, timeoutMs);

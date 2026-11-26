@@ -3,7 +3,7 @@ import Modal from "./ui/Modal.tsx";
 import Button from "./ui/Button.tsx";
 import {useColors} from "../hooks/colors.tsx";
 import {useI18n} from "../hooks/i18n.tsx";
-import type {OpencodeSession} from "../opencode/types.ts";
+import type {AgentSession} from "../backend/types.ts";
 
 /** The session-rename dialog behind the title bar's ⋯ menu: one text
  *  field prefilled with the session's current title, Enter or 保存
@@ -18,7 +18,7 @@ export default function RenameSessionModal({
     onRename,
 }: {
     /** The session being renamed (its current title prefills the field). */
-    session: OpencodeSession;
+    session: AgentSession;
     /** Rename to the trimmed title; resolves whether the server took
      *  it — only a `true` closes the dialog. */
     onRename: (title: string) => Promise<boolean>;

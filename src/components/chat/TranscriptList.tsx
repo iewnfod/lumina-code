@@ -1,5 +1,5 @@
 import {Fragment, memo, useEffect, useRef, type ReactNode} from "react";
-import {isAssistantMessage, isUserMessage, type ChatMessage, type ChatUserMessage, type OpencodeModel} from "../../opencode/types.ts";
+import {isAssistantMessage, isUserMessage, type ChatMessage, type ChatUserMessage, type ModelInfo} from "../../backend/types.ts";
 import MessageItem, {type TranscriptEditProps} from "./MessageItem.tsx";
 import ActivityGroup from "./ActivityGroup.tsx";
 import ModelChangeDivider from "./ModelChangeDivider.tsx";
@@ -53,7 +53,7 @@ const TranscriptList = memo(function TranscriptList({
     directory?: string | null;
     /** Model catalog for the switch divider's names (absent in subagent
      *  transcripts — dividers then fall back to raw model ids). */
-    models?: OpencodeModel[];
+    models?: ModelInfo[];
     /** The session is blocked on a user decision (permission / question /
      *  plan approval) — the tail's working dots stand down for it. */
     waitingForUser?: boolean;

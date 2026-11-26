@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type {OpencodeApi} from "./api/index.ts";
+import type {WorkspaceFs, WorkspaceLocation} from "./defaultWorkspace.ts";
 
 /**
  * defaultWorkspace's pure path math and its api-bound ensure/resolve
@@ -22,9 +22,9 @@ const {
 function fakeApi(options: {
     location?: {directory?: string} | Error;
     files?: Record<string, string | Error>;
-}): {api: OpencodeApi; writes: Map<string, string>} {
+}): {api: WorkspaceFs & WorkspaceLocation; writes: Map<string, string>} {
     const writes = new Map<string, string>();
-    const api = {
+    const api: WorkspaceFs & WorkspaceLocation = {
         getLocation: () =>
             options.location instanceof Error
                 ? Promise.reject(options.location)
@@ -39,7 +39,7 @@ function fakeApi(options: {
             writes.set(path, content);
             return Promise.resolve();
         },
-    } as unknown as OpencodeApi;
+    };
     return {api, writes};
 }
 
@@ -114,11 +114,10 @@ test("ensureDefaultWorkspace: the fs/read 500 MISSING-DIRECTORY quirk proceeds t
 
 test("ensureDefaultWorkspace survives a failing write (best effort)", async () => {
     const dir = "/home/u/Documents/LuminaWorkspace";
-    const api = {
-        getLocation: () => Promise.resolve({directory: "/home/u"}),
+    const api: WorkspaceFs = {
         readTextFile: () => Promise.resolve(null),
         writeTextFile: () => Promise.reject(new Error("disk full")),
-    } as unknown as OpencodeApi;
+    };
     await ensureDefaultWorkspace(api, dir); // must not throw
 });
 
@@ -183,10 +182,10 @@ test("resolveSessionDirectory returns null on an unreadable probe (never occupie
 });
 
 test("resolveSessionDirectory returns null when the marker write fails", async () => {
-    const api = {
+    const api: WorkspaceFs = {
         readTextFile: () => Promise.resolve(null),
         writeTextFile: () => Promise.reject(new Error("disk full")),
-    } as unknown as OpencodeApi;
+    };
     assert.equal(await resolveSessionDirectory(api, "/home/u/Documents/LuminaWorkspace", "周报"), null);
 });
 

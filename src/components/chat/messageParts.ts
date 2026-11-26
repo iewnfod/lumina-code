@@ -5,8 +5,8 @@ import type {
     AssistantToolPart,
     ChatAssistantMessage,
     ChatMessage,
-} from "../../opencode/types.ts";
-import {isAssistantMessage} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
+import {isAssistantMessage} from "../../backend/types.ts";
 import {errorText} from "./toolMeta.ts";
 
 /**

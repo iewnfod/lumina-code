@@ -5,7 +5,8 @@ import {
     manualRuleCount,
     type PermissionModeId,
 } from "./permissionModes.ts";
-import type {PermissionRule} from "./types.ts";
+import type {PermissionRule} from "../backend/types.ts";
+import type {Backend} from "../backend/backend.ts";
 
 /**
  * THE PROJECT-SIDE half of the permission-mode picker: where a directory's
@@ -29,14 +30,12 @@ import type {PermissionRule} from "./types.ts";
  * lock) so a double-click can't interleave two read→merge→write batches.
  */
 
-/** The fs surface this module needs (satisfied by OpencodeApi) — keeps the
- * node tests fake-able. */
-export interface ProjectFsApi {
-    /** 404 (and the 500-missing-directory quirk, handled here) read as
-     * null; other failures throw — see {@link locateProjectConfig}. */
-    readTextFile(directory: string, name: string): Promise<string | null>;
-    writeTextFile(absolutePath: string, content: string): Promise<void>;
-}
+/** The backend slice this module needs — the fs pair, narrowed so the
+ *  node tests stay fake-able (a full `Backend` satisfies it). By the
+ *  contract a missing file reads as null and every other failure throws;
+ *  the 500-missing-directory quirk is handled here — see {@link
+ *  locateProjectConfig}. */
+export type ProjectFsApi = Pick<Backend, "readTextFile" | "writeTextFile">;
 
 /** Candidate documents, most-preferred first (an existing one wins; a
  * fresh directory gets the `.opencode` tool-private file). */

@@ -2,7 +2,7 @@ import {useEffect} from "react";
 import {Terminal} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
-import type {OpencodeCommand} from "../../opencode/types.ts";
+import type {CommandInfo} from "../../backend/types.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
 import {folderLabel} from "../../lib/path.ts";
 import type {FileMentionData} from "./FileMentionNode.tsx";
@@ -10,7 +10,7 @@ import {COMMAND_MENTION_COLOR} from "./CommandMentionNode.tsx";
 
 /** One row of the composer's inline autocomplete (`/` commands, `@` files). */
 export type SuggestionItem =
-    | {kind: "command"; command: OpencodeCommand}
+    | {kind: "command"; command: CommandInfo}
     | {kind: "file"; file: FileMentionData};
 
 /**

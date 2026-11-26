@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type {OpencodeApi} from "./api/index.ts";
-import type {ComposerAttachment, OpencodeConfigEntry, OpencodeModel, SessionModelRef} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import {OpenCodeBackend, type OpencodeConfigEntry} from "../backend/opencode/index.ts";
+import type {ComposerAttachment, ModelInfo, SessionModelRef} from "../backend/types.ts";
 
 /**
  * The divert's config-directory memory persists through persistedStore's
@@ -47,14 +48,14 @@ function ref(providerID = "p", id = "m"): SessionModelRef {
 }
 
 test("modelAcceptsImages distinguishes entries by id", () => {
-    const textOnly: OpencodeModel = {id: "t", modelID: "t", providerID: "p", capabilities: {input: ["text"]}};
-    const vision: OpencodeModel = {id: "v", modelID: "v", providerID: "p", capabilities: {input: ["text", "image"]}};
+    const textOnly: ModelInfo = {id: "t", modelID: "t", providerID: "p", capabilities: {input: ["text"]}};
+    const vision: ModelInfo = {id: "v", modelID: "v", providerID: "p", capabilities: {input: ["text", "image"]}};
     const models = [textOnly, vision];
     assert.equal(modelAcceptsImages(models, ref("p", "t")), false);
     assert.equal(modelAcceptsImages(models, ref("p", "v")), true);
     assert.equal(modelAcceptsImages(models, ref("p", "missing")), null); // not in catalog
     assert.equal(modelAcceptsImages(models, null), null); // no model selected
-    const noCaps: OpencodeModel[] = [{id: "x", modelID: "x", providerID: "p"}];
+    const noCaps: ModelInfo[] = [{id: "x", modelID: "x", providerID: "p"}];
     assert.equal(modelAcceptsImages(noCaps, ref("p", "x")), null); // no capability metadata
 });
 
@@ -146,19 +147,24 @@ const CONFIG_ENTRIES: OpencodeConfigEntry[] = [
     {type: "document", path: "/cfg/opencode/opencode.json"},
 ];
 
-/** A fake OpencodeApi replying the scripted config results in order and
- * recording every divert write. */
-function divertApi(replies: (OpencodeConfigEntry[] | Error)[], writes: string[]): OpencodeApi {
-    return {
-        listConfigEntries: async () => {
-            const next = replies.shift();
-            if (next instanceof Error) throw next;
-            return next;
+/** A REAL OpenCode backend with the two methods the divert touches
+ *  overridden — the module narrows its handle with asOpenCode(), so a plain
+ *  object would read as "not OpenCode" and never divert. Replies the
+ *  scripted config results in order, records every divert write. */
+function divertApi(replies: (OpencodeConfigEntry[] | Error)[], writes: string[]): Backend {
+    return Object.assign(
+        new OpenCodeBackend("http://opencode.test", "Basic opencode:x"),
+        {
+            listConfigEntries: async () => {
+                const next = replies.shift();
+                if (next instanceof Error) throw next;
+                return next;
+            },
+            writeBinaryFile: async (path: string) => {
+                writes.push(path);
+            },
         },
-        writeBinaryFile: async (path: string) => {
-            writes.push(path);
-        },
-    } as unknown as OpencodeApi;
+    );
 }
 
 function img(name = "shot.png"): ComposerAttachment {

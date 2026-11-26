@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useState} from "react";
-import {isUserMessage} from "../../opencode/chatMessages.ts";
-import type {ChatMessage, ChatUserMessage} from "../../opencode/types.ts";
-import type {ComposerAttachment} from "../../opencode/types.ts";
+import {isUserMessage} from "../../backend/chatMessages.ts";
+import type {ChatMessage, ChatUserMessage} from "../../backend/types.ts";
+import type {ComposerAttachment} from "../../backend/types.ts";
 
 /**
  * The edit-last-message wiring — extracted from ChatView: only the

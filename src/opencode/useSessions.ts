@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {error as logError, info, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {applyStoppingBusEvent} from "./sessionStopping.ts";
 import {applyQueueBusEvent} from "./promptQueue.ts";
 import {applyTurnEditsBusEvent} from "./turnEdits.ts";
@@ -17,10 +17,10 @@ import {
     unionMembership,
     unregisterSession,
 } from "./sessionRegistry.ts";
-import {SESSIONS_LIST_LIMIT} from "./api/sessions.ts";
 import {mergeWhitelist, readWhitelist, refreshWhitelist, serverWhitelistIds} from "./sessionWhitelistSync.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
-import type {EventMap, OpencodeSession} from "./types.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
+import type {AgentSession} from "../backend/types.ts";
+import type {EventMap} from "../backend/events.ts";
 
 /**
  * The sidebar's session list — a WHITELIST view: only sessions that are
@@ -59,10 +59,10 @@ import type {EventMap, OpencodeSession} from "./types.ts";
  * frontend (re)attached never fired their started event here.
  */
 export function useSessions(
-    api: OpencodeApi | null,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend | null,
+    subscribe: (handler: BackendEventHandler) => () => void,
 ): {
-    sessions: OpencodeSession[];
+    sessions: AgentSession[];
     /** True once the first `GET /api/session` has landed (success only). */
     loaded: boolean;
     /** Sessions with an execution in flight (live-updated). */
@@ -70,7 +70,7 @@ export function useSessions(
     /** Create a session (optionally in a specific working directory;
      *  `mode` stamps which sidebar half it belongs to — see appMode.ts);
      *  returns it (null on failure). */
-    create: (directory?: string, mode?: AppMode) => Promise<OpencodeSession | null>;
+    create: (directory?: string, mode?: AppMode) => Promise<AgentSession | null>;
     /** Delete a session on the server (removes it everywhere). */
     remove: (id: string) => Promise<void>;
     /** Rename a session on the server (PATCH title — optimistic here,
@@ -80,17 +80,17 @@ export function useSessions(
     rename: (id: string, title: string) => Promise<boolean>;
     /** Optimistically patch a session's local fields (model/agent after a
      *  switch — the server confirms via its own session object). */
-    patch: (id: string, fields: Partial<OpencodeSession>) => void;
+    patch: (id: string, fields: Partial<AgentSession>) => void;
     /** Root sessions the server lists but the registry does NOT hold —
      *  the IMPORT candidates (TUI/CLI/other-instance sessions in the
      *  shared storage), live-updated alongside `sessions`. */
-    foreignSessions: OpencodeSession[];
+    foreignSessions: AgentSession[];
     /** Grant registry membership to existing server sessions (the
      *  import picker's action) and refresh both lists. */
     importSessions: (ids: string[]) => void;
 } {
-    const [sessions, setSessions] = useState<OpencodeSession[]>([]);
-    const [foreignSessions, setForeignSessions] = useState<OpencodeSession[]>([]);
+    const [sessions, setSessions] = useState<AgentSession[]>([]);
+    const [foreignSessions, setForeignSessions] = useState<AgentSession[]>([]);
     const [loaded, setLoaded] = useState(false);
     const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
     const apiRef = useRef(api);
@@ -127,7 +127,7 @@ export function useSessions(
     /** Refresh the helper-session tracker (and, once per connection, the
      * leftover sweep — a run interrupted by quitting Lumina Code leaves
      * its helper sessions behind; they are idle by then). */
-    const trackToolSessions = useCallback((raw: OpencodeSession[]) => {
+    const trackToolSessions = useCallback((raw: AgentSession[]) => {
         const marked = raw.filter(
             (s) => !s.parentID && s.metadata?.["source"] === "lumina-tools",
         );
@@ -163,8 +163,7 @@ export function useSessions(
     const relist = useCallback(() => {
         const a = apiRef.current;
         if (!a) return Promise.resolve();
-        return a.listSessions().then(async (list) => {
-            const raw = list ?? [];
+        return a.listSessions().then(async ({sessions: raw}) => {
             const added = autoRegisterClientSessions(raw);
             if (added.length > 0) {
                 info(`Auto-whitelisted ${added.length} Lumina Code session(s) from other instances`).catch(() => {});
@@ -188,18 +187,18 @@ export function useSessions(
     useEffect(() => {
         if (!api) return;
         let cancelled = false;
-        api.listSessions().then(async (list) => {
+        api.listSessions().then(async ({sessions: raw, complete}) => {
             if (cancelled) return;
-            const raw = list ?? [];
             const roots = raw.filter(isRootSession);
-            // A list of EXACTLY the fetch limit may be cut off (the
-            // hidden-limit quirk — api/sessions.ts): destructive
-            // reconciliation (prune + compact) must stand down so a
-            // beyond-the-cut session never loses membership. The
+            // An INCOMPLETE list may be cut off (the backend says so —
+            // `Backend.listSessions` reports `complete`, which on OpenCode
+            // covers the hidden-limit quirk absorbed in the adapter):
+            // destructive reconciliation (prune + compact) must stand down
+            // so a beyond-the-cut session never loses membership. The
             // union/add paths below still run — the worst case is
             // incomplete display, never data loss (the sibling of the
             // empty-list guard).
-            const truncated = raw.length >= SESSIONS_LIST_LIMIT;
+            const truncated = !complete;
             // Whitelist reconciliation, exactly once per successful seed.
             // The SHARED file is read first (its ids are membership too);
             // then, on a fresh install/upgrade (local registry still
@@ -365,7 +364,7 @@ export function useSessions(
                     // into the held session so the composer's usage ring
                     // ticks up as steps complete.
                     const d = event.data as EventMap["session.usage.updated"];
-                    const fields: Partial<OpencodeSession> = {};
+                    const fields: Partial<AgentSession> = {};
                     if (d.cost !== undefined) fields.cost = d.cost;
                     if (d.tokens !== undefined) fields.tokens = d.tokens;
                     if (fields.cost === undefined && fields.tokens === undefined) break;
@@ -477,7 +476,7 @@ export function useSessions(
         }
     }, [relist]);
 
-    const patch = useCallback((id: string, fields: Partial<OpencodeSession>) => {
+    const patch = useCallback((id: string, fields: Partial<AgentSession>) => {
         setSessions((prev) => prev.map((s) => (s.id === id ? {...s, ...fields} : s)));
     }, []);
 

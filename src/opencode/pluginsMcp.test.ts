@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import type {OpencodeConfigEntry} from "./types.ts";
+import type {OpencodeConfigEntry} from "../backend/opencode/index.ts";
 import {
     disabledPluginIds,
     mcpDirectiveDocument,

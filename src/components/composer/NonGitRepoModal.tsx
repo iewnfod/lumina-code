@@ -4,7 +4,7 @@ import Modal from "../ui/Modal.tsx";
 import Button from "../ui/Button.tsx";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {initGitRepo} from "../../opencode/gitRepo.ts";
 
 /**

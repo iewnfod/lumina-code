@@ -1,7 +1,7 @@
 import {useI18n} from "../../hooks/i18n.tsx";
 import {useColors} from "../../hooks/colors.tsx";
 import {AlertCircle} from "lucide-react";
-import type {ChatAssistantMessage} from "../../opencode/types.ts";
+import type {ChatAssistantMessage} from "../../backend/types.ts";
 import Markdown, {MarkdownWorkspaceContext} from "./Markdown.tsx";
 import ToolCard from "./ToolCard.tsx";
 import SubagentCard, {isSubagentTool} from "./SubagentCard.tsx";

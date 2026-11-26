@@ -1,4 +1,4 @@
-import type {ComposerAttachment} from "../../opencode/types.ts";
+import type {ComposerAttachment} from "../../backend/types.ts";
 
 /**
  * The composer draft store: an in-memory Map keyed by surface — the

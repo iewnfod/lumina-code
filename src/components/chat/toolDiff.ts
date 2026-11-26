@@ -1,4 +1,4 @@
-import type {AssistantToolPart} from "../../opencode/types.ts";
+import type {AssistantToolPart} from "../../backend/types.ts";
 import {inputObject, inputStr} from "./toolMeta.ts";
 
 /**

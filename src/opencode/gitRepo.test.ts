@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import type {OpencodeApi} from "./api/index.ts";
+import type {ShellRunner} from "../backend/backend.ts";
 import {initGitRepo, probeDirectoryInRepo} from "./gitRepo.ts";
 
 // --- The probe/init pair, driven by a scripted fake api (the
@@ -15,12 +15,12 @@ interface Scripted {
 
 function fakeApi(
     script: Record<string, Scripted | Error>,
-): {api: OpencodeApi; spawned: Array<{command: string; cwd: string}>} {
+): {api: ShellRunner; spawned: Array<{command: string; cwd: string}>} {
     const spawned: Array<{command: string; cwd: string}> = [];
-    const fake = {
+    const fake: ShellRunner = {
         spawnShell: async (command: string, cwd: string) => {
             spawned.push({command, cwd});
-            return {id: String(spawned.length), status: "running", command, cwd};
+            return {id: String(spawned.length), status: "running", command, cwd, shell: "", file: ""};
         },
         awaitShell: async (id: string) => {
             const {command} = spawned[Number(id) - 1];
@@ -29,7 +29,7 @@ function fakeApi(
             return r ?? {exit: 0, output: ""};
         },
     };
-    return {api: fake as unknown as OpencodeApi, spawned};
+    return {api: fake, spawned};
 }
 
 const DIR = "/home/user/plain-folder";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import type {AssistantToolPart, ChatMessage, ChatMarkerMessage} from "./types.ts";
+import type {AssistantToolPart, ChatMessage, ChatMarkerMessage} from "../backend/types.ts";
 import {
     collectSessionShells,
     collectSessionSubagents,

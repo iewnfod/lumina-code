@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
-import type {OpencodeApi} from "./api/index.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
-import type {ChatMessage, WorkspaceDiffEntry} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
+import type {ChatMessage, WorkspaceDiffEntry} from "../backend/types.ts";
 import {peekSessionMessages, subscribeSessionMessages, useSessionMessagesSnapshot} from "./useSessionMessages.ts";
 import {
     collectSessionShells,
@@ -97,8 +97,8 @@ function watchSignature(sessionId: string) {
 /** Install the api handle + the global bus handler + the message watcher
  *  (once per app run; `subscribe` is stable). */
 function ensureWiring(
-    api: OpencodeApi,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend,
+    subscribe: (handler: BackendEventHandler) => () => void,
 ): void {
     setDiffApi(api);
     setShellsApi(api);
@@ -139,8 +139,8 @@ function ensureWiring(
  * directory scopes the location-aware endpoints and keys the diff cache.
  */
 export function prefetchSessionActivity(
-    api: OpencodeApi,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend,
+    subscribe: (handler: BackendEventHandler) => () => void,
     sessionId: string,
     directory: string | null,
 ): void {
@@ -155,8 +155,8 @@ export function prefetchSessionActivity(
 /** The workspace diff of one directory, live (SWR: cached entries paint
  *  immediately, activation revalidates behind them). */
 export function useWorkspaceDiff(
-    api: OpencodeApi | null,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend | null,
+    subscribe: (handler: BackendEventHandler) => () => void,
     directory: string | null,
 ): {
     /** Working-copy diff entries, or null before the first load. */
@@ -213,8 +213,8 @@ export function useWorkspaceDiff(
  * session) and the module-level running-set store seeded on activation
  * and patched by the shell bus. */
 export function useSessionActivity(
-    api: OpencodeApi | null,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend | null,
+    subscribe: (handler: BackendEventHandler) => () => void,
     sessionId: string | null,
     busyIds: ReadonlySet<string>,
     directory: string | null,

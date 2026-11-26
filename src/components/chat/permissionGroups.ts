@@ -1,4 +1,4 @@
-import type {PermissionDecision, PermissionRequest} from "../../opencode/types.ts";
+import type {PermissionDecision, PermissionRequest} from "../../backend/types.ts";
 
 /** One merged pending ask: N wire-level permission requests that are the
  * SAME question (identical action + resources). The server fires one

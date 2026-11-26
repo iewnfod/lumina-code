@@ -4,7 +4,7 @@ import {
     CircleStop,
     Hourglass,
 } from "lucide-react";
-import type {AssistantToolPart} from "../../opencode/types.ts";
+import type {AssistantToolPart} from "../../backend/types.ts";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n, type TranslationKey} from "../../hooks/i18n.tsx";
 import {useFollowBottom} from "../../hooks/useFollowBottom.ts";

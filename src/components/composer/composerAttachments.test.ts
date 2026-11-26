@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 
 import {filesFromMessage} from "./composerAttachments.ts";
-import type {ChatUserMessage} from "../../opencode/types.ts";
+import type {ChatUserMessage} from "../../backend/types.ts";
 
 /** The failed-send RETRY path (ChatView.handleRetrySend) rebuilds the
  * prompt's attachments from the stored user message through this pure

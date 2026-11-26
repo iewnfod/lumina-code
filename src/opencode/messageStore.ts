@@ -1,4 +1,4 @@
-import type {OpencodeEvent} from "./eventStream.ts";
+import type {BackendEvent} from "../backend/events.ts";
 import {takePendingCommand} from "./pendingCommands.ts";
 import {isSubagentToolName, metaString} from "./sessionActivity.ts";
 import {
@@ -10,11 +10,11 @@ import {
     type ChatAssistantMessage,
     type ChatMessage,
     type ChatUserMessage,
-    type EventMap,
     type MessagesPage,
-    type OpencodeSession,
+    type AgentSession,
     type ToolState,
-} from "./types.ts";
+} from "../backend/types.ts";
+import type {EventMap} from "../backend/events.ts";
 
 /**
 
@@ -33,7 +33,7 @@ import {
 
 /** Apply one bus event to a session's list; returns the same array when
  *  the event changes nothing. Frames for other sessions are ignored. */
-export function applyEvent(list: ChatMessage[], event: OpencodeEvent): ChatMessage[] {
+export function applyEvent(list: ChatMessage[], event: BackendEvent): ChatMessage[] {
     const data = event.data as {sessionID?: string} | null;
     if (!data) return list;
 
@@ -626,7 +626,7 @@ export function needsSubagentBackfill(list: ChatMessage[]): boolean {
 export function backfillSubagentLink(
     list: ChatMessage[],
     sessionId: string,
-    sessions: OpencodeSession[],
+    sessions: AgentSession[],
 ): ChatMessage[] {
     // Every child id any tool part already references — subagent AND
     // other tools (the vision tool's helper links ride the same key).

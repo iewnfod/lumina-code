@@ -1,11 +1,11 @@
 import type {
-    OpencodeAgent,
-    OpencodeCommand,
-    OpencodeModel,
-    OpencodeProject,
-    OpencodeProvider,
+    AgentInfo,
+    CommandInfo,
+    ModelInfo,
+    ProjectInfo,
+    ProviderInfo,
     SessionModelRef,
-} from "../types.ts";
+} from "../../types.ts";
 import {ApiTransport} from "./transport.ts";
 
 /**
@@ -15,25 +15,25 @@ import {ApiTransport} from "./transport.ts";
  * Everything verified against server v2.0.11 unless noted.
  */
 export interface CatalogApi {
-    listModels(): Promise<OpencodeModel[]>;
-    listCommands(directory?: string | null): Promise<OpencodeCommand[]>;
+    listModels(): Promise<ModelInfo[]>;
+    listCommands(directory?: string | null): Promise<CommandInfo[]>;
     findFiles(query: string, directory?: string | null): Promise<{absolute: string; relative: string}[]>;
     runSessionCommand(sessionId: string, command: string, args: string): Promise<unknown>;
-    getDefaultModel(): Promise<OpencodeModel | null>;
-    listAgents(): Promise<OpencodeAgent[]>;
-    listProviders(): Promise<OpencodeProvider[]>;
-    listProjects(): Promise<OpencodeProject[]>;
+    getDefaultModel(): Promise<ModelInfo | null>;
+    listAgents(): Promise<AgentInfo[]>;
+    listProviders(): Promise<ProviderInfo[]>;
+    listProjects(): Promise<ProjectInfo[]>;
     getLocation(): Promise<{directory?: string}>;
     switchModel(sessionId: string, model: SessionModelRef): Promise<void>;
     switchAgent(sessionId: string, agent: string): Promise<void>;
 }
 
 /** The catalog domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const catalogApi: CatalogApi & ThisType<ApiTransport> = {
     /** Available models (includes each model's thinking-depth variants). */
-    listModels(): Promise<OpencodeModel[]> {
-        return this.request<OpencodeModel[]>("/api/model");
+    listModels(): Promise<ModelInfo[]> {
+        return this.request<ModelInfo[]>("/api/model");
     },
 
     /** User-defined slash commands (markdown templates), scoped to a
@@ -42,8 +42,8 @@ export const catalogApi: CatalogApi & ThisType<ApiTransport> = {
      *  passed as the bracket-form `location[directory]` query param — the
      *  same form {@link findFiles} uses. Without it the server answers for
      *  its default location (the server process's own cwd). */
-    listCommands(directory?: string | null): Promise<OpencodeCommand[]> {
-        return this.request<OpencodeCommand[]>(`/api/command${this.locationQuery(directory)}`);
+    listCommands(directory?: string | null): Promise<CommandInfo[]> {
+        return this.request<CommandInfo[]>(`/api/command${this.locationQuery(directory)}`);
     },
 
     /** Server-side fuzzy file finder — ranked by the server (respects
@@ -83,23 +83,23 @@ export const catalogApi: CatalogApi & ThisType<ApiTransport> = {
     },
 
     /** The server's current default model. */
-    getDefaultModel(): Promise<OpencodeModel | null> {
-        return this.request<OpencodeModel | null>("/api/model/default");
+    getDefaultModel(): Promise<ModelInfo | null> {
+        return this.request<ModelInfo | null>("/api/model/default");
     },
 
     /** Agents ("modes"): build/plan/… plus internal subagents (filter those). */
-    listAgents(): Promise<OpencodeAgent[]> {
-        return this.request<OpencodeAgent[]>("/api/agent");
+    listAgents(): Promise<AgentInfo[]> {
+        return this.request<AgentInfo[]>("/api/agent");
     },
 
     /** Active providers (the user's authenticated ones plus the free catalog). */
-    listProviders(): Promise<OpencodeProvider[]> {
-        return this.request<OpencodeProvider[]>("/api/provider");
+    listProviders(): Promise<ProviderInfo[]> {
+        return this.request<ProviderInfo[]>("/api/provider");
     },
 
     /** Directories the server already knows as projects. */
-    listProjects(): Promise<OpencodeProject[]> {
-        return this.request<OpencodeProject[]>("/api/project");
+    listProjects(): Promise<ProjectInfo[]> {
+        return this.request<ProjectInfo[]>("/api/project");
     },
 
     /** The server's own working directory — browsing starts here. */

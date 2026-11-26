@@ -1,4 +1,4 @@
-import type {OpencodeApi} from "./api/index.ts";
+import type {ShellRunner} from "../backend/backend.ts";
 
 /**
  * The worktree → local-branch write-back (branch-bound sessions): the
@@ -119,7 +119,7 @@ export interface ShellResult {
  * spawnShell + awaitShell). Errors transport-wise reject — the runner
  * catches those at its own boundary and folds them into outcomes. */
 export async function runShellCommand(
-    api: OpencodeApi,
+    api: ShellRunner,
     command: string,
     cwd: string,
 ): Promise<ShellResult> {
@@ -128,7 +128,7 @@ export async function runShellCommand(
 }
 
 async function run(
-    api: OpencodeApi,
+    api: ShellRunner,
     command: string,
     cwd: string,
     log: (message: string) => void,
@@ -142,7 +142,7 @@ async function run(
 /** The three shas + dirt the drift probe needs, in four spawned
  * commands (the ancestor check only runs when the shas differ). */
 export async function probeWorktreeDrift(
-    api: OpencodeApi,
+    api: ShellRunner,
     target: WorktreeSyncTarget,
     log: (message: string) => void = () => {},
 ): Promise<WorktreeDriftProbe> {
@@ -206,7 +206,7 @@ export async function probeWorktreeDrift(
  *    `git branch -f` (ref only — the user's checkout is untouched);
  * 4. count what moved for the report. */
 export async function syncWorktreeToBranch(
-    api: OpencodeApi,
+    api: ShellRunner,
     target: WorktreeSyncTarget,
     log: (message: string) => void = () => {},
 ): Promise<WorktreeSyncOutcome> {

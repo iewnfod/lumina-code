@@ -6,9 +6,9 @@
  * for unit tests.
  */
 
-import {isAssistantMessage, type ChatAssistantMessage, type ChatMessage, type SessionModelRef} from "../../opencode/types.ts";
+import {isAssistantMessage, type ChatAssistantMessage, type ChatMessage, type SessionModelRef} from "../../backend/types.ts";
 
-/** Mirror of the wire shape (`OpencodeSession["tokens"]`). */
+/** Mirror of the wire shape (`AgentSession["tokens"]`). */
 export interface UsageTokens {
     input: number;
     output: number;

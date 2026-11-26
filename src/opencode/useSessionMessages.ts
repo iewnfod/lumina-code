@@ -1,20 +1,21 @@
 import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from "react";
 import {error as logError} from "@tauri-apps/plugin-log";
-import {fileRefToPromptFile, OpencodeApi} from "./api/index.ts";
-import {nextLocalId} from "./chatMessages.ts";
+import type {Backend} from "../backend/backend.ts";
+import {fileRefToPromptFile} from "../backend/types.ts";
+import {nextLocalId} from "../backend/chatMessages.ts";
 import {recordPendingCommand} from "./pendingCommands.ts";
 import {type QueuedPrompt} from "./promptQueue.ts";
 import {attachmentNoteLine, splitAttachmentNote} from "./visionAttachments.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
 import type {
     ChatMessage,
     ChatUserMessage,
     ComposerAttachment,
     ComposerFileRef,
-    EventMap,
     PendingCommand,
     UserMessageFile,
-} from "./types.ts";
+} from "../backend/types.ts";
+import type {EventMap} from "../backend/events.ts";
 import {
     appendOptimisticBubble,
     composerWireFiles,
@@ -119,8 +120,8 @@ export function useSessionSeeded(sessionId: string | null): boolean {
 }
 
 export function useSessionMessages(
-    api: OpencodeApi | null,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend | null,
+    subscribe: (handler: BackendEventHandler) => () => void,
     sessionId: string | null,
 ): {
     messages: ChatMessage[];

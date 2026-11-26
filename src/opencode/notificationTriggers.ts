@@ -1,6 +1,6 @@
 import type {TranslationKey} from "../i18n/en-us.ts";
 import {folderLabel} from "../lib/path.ts";
-import type {OpencodeSession} from "./types.ts";
+import type {AgentSession} from "../backend/types.ts";
 
 /**
  * The desktop-notification DECISION layer (pure — hooks/useNotifications.ts
@@ -101,7 +101,7 @@ export function attentionTitleKey(kind: AttentionKind): TranslationKey {
 /** Notification BODY — which session it happened in: the session's title,
  * falling back to the project folder's label (titles are auto-generated
  * until the server retitles) and last to the app's name. */
-export function notifySubject(session: OpencodeSession): string {
+export function notifySubject(session: AgentSession): string {
     if (session.title && session.title.trim() !== "") return session.title;
     const directory = session.directory ?? session.location?.directory;
     if (directory) return folderLabel(directory);

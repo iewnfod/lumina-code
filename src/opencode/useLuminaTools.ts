@@ -4,9 +4,9 @@ import {error as logError, info, warn as logWarn} from "@tauri-apps/plugin-log";
 // global config's `plugins/` (the plan_mode tool ships always-on, so the
 // app ensures the install instead of waiting for a settings save).
 import luminaToolsPluginSource from "../plugins/luminaTools.js?raw";
-import type {OpencodeApi} from "./api/index.ts";
+import {asOpenCode, type OpenCodeBackend} from "../backend/opencode/index.ts";
 import {globalConfigTarget} from "./configFiles.ts";
-import {useConnection} from "./connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {
     freshConfigWithToolsPlugin,
     luminaDailyAgentMissing,
@@ -38,7 +38,7 @@ import {serializeConfigWrite} from "./pluginConfigShared.ts";
  * without a restart.
  */
 export async function ensureLuminaToolsPlugin(
-    api: OpencodeApi,
+    api: OpenCodeBackend,
     options?: LuminaToolsOptions,
 ): Promise<LuminaToolsEnsureResult> {
     // The whole read→merge→write rides the config WRITE LOCK — the
@@ -49,7 +49,7 @@ export async function ensureLuminaToolsPlugin(
 }
 
 async function ensureLuminaToolsPluginLocked(
-    api: OpencodeApi,
+    api: OpenCodeBackend,
     options?: LuminaToolsOptions,
 ): Promise<LuminaToolsEnsureResult> {
     const entries = await api.listConfigEntries();
@@ -129,9 +129,12 @@ export type LuminaToolsEnsureResult =
 export function useLuminaToolsInstall(): void {
     const {api} = useConnection();
     useEffect(() => {
-        if (!api) return;
+        // Installing an OpenCode PLUGIN is meaningful only on the OpenCode
+        // backend — anything else has no plugin system to install into.
+        const oc = asOpenCode(api);
+        if (!oc) return;
         let cancelled = false;
-        ensureLuminaToolsPlugin(api).then((result) => {
+        ensureLuminaToolsPlugin(oc).then((result) => {
             if (cancelled) return;
             if (result.status === "installed") {
                 info("Installed/updated the lumina-tools plugin (plan_mode tool now available)").catch(() => {});

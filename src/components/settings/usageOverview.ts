@@ -7,7 +7,7 @@
  * the SVG rendering lives in UsageCharts.tsx.
  */
 
-import type {ModelUsageStat, SessionModelRef, SessionStatsInfo} from "../../opencode/types.ts";
+import type {ModelUsageStat, SessionModelRef, SessionStatsInfo} from "../../backend/types.ts";
 import {totalTokens} from "../chat/usageStats.ts";
 
 /**

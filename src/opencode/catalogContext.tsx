@@ -1,6 +1,6 @@
 import {createContext, useContext, useMemo, type ReactNode} from "react";
-import type {OpencodeAgent, OpencodeModel} from "./types.ts";
-import {useConnection} from "./connectionContext.tsx";
+import type {AgentInfo, ModelInfo} from "../backend/types.ts";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {useModelCatalog} from "./useModelCatalog.ts";
 
 /**
@@ -18,9 +18,9 @@ import {useModelCatalog} from "./useModelCatalog.ts";
  */
 
 interface CatalogContextValue {
-    agents: OpencodeAgent[];
-    models: OpencodeModel[];
-    defaultModel: OpencodeModel | null;
+    agents: AgentInfo[];
+    models: ModelInfo[];
+    defaultModel: ModelInfo | null;
     /** No authenticated provider of the user's own — the model picker
      *  shows its "nothing configured" entry above the free catalog. */
     catalogOnly: boolean;

@@ -1,8 +1,8 @@
 import {Cpu, SlidersHorizontal} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useCatalog} from "../../opencode/catalogContext.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
-import type {OpencodeModel} from "../../opencode/types.ts";
+import {useConnection} from "../../backend/connectionContext.tsx";
+import type {ModelInfo} from "../../backend/types.ts";
 import type {ContextUsage} from "../chat/usageStats.ts";
 import {useComposerSelection} from "./selectionContext.tsx";
 import {useI18n, type TranslationKey} from "../../hooks/i18n.tsx";
@@ -30,7 +30,7 @@ function depthLabel(variant: string, t: Record<TranslationKey, string>): string 
 /** Whether a catalog model accepts image input — the「视觉」badge in
  *  the picker (same capability source as visionAttachments' divert
  *  check: capabilities.input carrying "image"). */
-const isVisionModel = (m: OpencodeModel) =>
+const isVisionModel = (m: ModelInfo) =>
     Array.isArray(m.capabilities?.input) && m.capabilities.input.includes("image");
 
 /**
@@ -120,7 +120,7 @@ export function ComposerSelectors({
     const pickableModels = disabledModels.size === 0
         ? models
         : models.filter((m) => !disabledModels.has(disabledModelKey(m.providerID, m.modelID)));
-    const groupMap = new Map<string, OpencodeModel[]>();
+    const groupMap = new Map<string, ModelInfo[]>();
     for (const m of pickableModels) {
         const bucket = groupMap.get(m.providerID);
         if (bucket) bucket.push(m);
@@ -129,7 +129,7 @@ export function ComposerSelectors({
     const providerGroups = [...groupMap.entries()];
 
     /** Switching models keeps the current depth when the new model has it. */
-    const pickModel = (m: OpencodeModel) => {
+    const pickModel = (m: ModelInfo) => {
         const nextVariants = m.variants ?? [];
         const variant = nextVariants.some((v) => v.id === currentVariant)
             ? currentVariant

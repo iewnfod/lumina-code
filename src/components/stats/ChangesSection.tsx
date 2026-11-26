@@ -3,7 +3,7 @@ import {Files} from "lucide-react";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {displayPath} from "../../lib/path.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
-import type {WorkspaceDiffEntry} from "../../opencode/types.ts";
+import type {WorkspaceDiffEntry} from "../../backend/types.ts";
 import {patchHunks} from "../chat/toolDiff.ts";
 import DiffViewBody from "../chat/DiffViewBody.tsx";
 import {MONO_STYLE} from "../chat/RequestCardChrome.tsx";

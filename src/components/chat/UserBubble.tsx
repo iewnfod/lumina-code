@@ -3,7 +3,7 @@ import {motion} from "framer-motion";
 import {Terminal, AlertCircle, Pencil, RotateCcw} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
-import type {ChatUserMessage} from "../../opencode/types.ts";
+import type {ChatUserMessage} from "../../backend/types.ts";
 import {whileHoverTap} from "../../lib/motion.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
 import {splitAttachmentNote} from "../../opencode/visionAttachments.ts";

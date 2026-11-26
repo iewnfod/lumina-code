@@ -3,7 +3,7 @@ import {Box, Search} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useScrollEdges, fadeClasses} from "../../hooks/useScrollEdges.ts";
 import {useI18n} from "../../hooks/i18n.tsx";
-import type {IntegrationInfo} from "../../opencode/types.ts";
+import type {IntegrationInfo} from "../../backend/opencode/index.ts";
 import Modal from "../ui/Modal.tsx";
 import {filterIntegrations} from "./modelConfig.ts";
 import {AccentBadge, ProviderAvatar} from "./modelSettingsChrome.tsx";

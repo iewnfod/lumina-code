@@ -1,11 +1,11 @@
 import {useSyncExternalStore} from "react";
 import {createListeners} from "../lib/moduleStore.ts";
-import {nextLocalId} from "./chatMessages.ts";
+import {nextLocalId} from "../backend/chatMessages.ts";
 import {warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
-import type {OpencodeEvent} from "./eventStream.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {BackendEvent} from "../backend/events.ts";
 import {takePendingCommand} from "./pendingCommands.ts";
-import type {ComposerAttachment, PendingCommand, SessionInboxItem, UserMessageFile} from "./types.ts";
+import type {ComposerAttachment, PendingCommand, SessionInboxItem, UserMessageFile} from "../backend/types.ts";
 import {splitAttachmentNote} from "./visionAttachments.ts";
 
 /**
@@ -175,7 +175,7 @@ export function mergeSeedRows(
  * {@link applyQueueBusEvent}). Only queue-affecting events are handled:
  * enqueued(queue user) appends (adopting a text-matching `sending` row in
  * place), cancelled/delivered remove the row by server id. */
-export function foldQueuedRows(rows: readonly QueuedPrompt[], event: OpencodeEvent, command: PendingCommand | null): QueuedPrompt[] {
+export function foldQueuedRows(rows: readonly QueuedPrompt[], event: BackendEvent, command: PendingCommand | null): QueuedPrompt[] {
     const data = event.data as {sessionID?: string} | null | undefined;
     switch (event.type) {
         case "session.inbox.enqueued": {
@@ -272,7 +272,7 @@ function setRows(sessionId: string, next: QueuedPrompt[]): void {
  * order). Never throws — a failed seed logs and keeps the local rows;
  * every seed path of useSessionMessages runs this (mount, warm-up, the
  * mobile SSE-reconnect heal). */
-export async function seedSessionQueue(api: OpencodeApi, sessionId: string): Promise<void> {
+export async function seedSessionQueue(api: Backend, sessionId: string): Promise<void> {
     const issuedAt = Date.now();
     let rows: SessionInboxItem[];
     try {
@@ -406,7 +406,7 @@ export function markSweepCancels(sessionId: string, ids: string[]): void {
  * events; `session.deleted` drops the whole entry. The slash-command
  * stamp is consumed HERE (messageStore's enqueued case skips queue rows,
  * so the FIFO has exactly one taker). */
-export function applyQueueBusEvent(event: OpencodeEvent): void {
+export function applyQueueBusEvent(event: BackendEvent): void {
     const data = event.data as {sessionID?: string} | null | undefined;
     const sessionId = data?.sessionID;
     if (typeof sessionId !== "string") return;

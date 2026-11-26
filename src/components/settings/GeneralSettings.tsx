@@ -2,7 +2,7 @@ import {info} from "@tauri-apps/plugin-log";
 import {motion} from "framer-motion";
 import {Button as HeroUIButton, ButtonGroup} from "@heroui/react";
 import {type CSSProperties} from "react";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
+import type {Backend} from "../../backend/backend.ts";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n, useLanguageChoice, setLanguage, type Language} from "../../hooks/i18n.tsx";
 import {setThemePreference, useThemePreference, type ThemePreference} from "../../hooks/useThemePreference.ts";
@@ -151,7 +151,7 @@ function SizeStepper({
     );
 }
 
-export default function GeneralSettings({api}: {api: OpencodeApi | null}) {
+export default function GeneralSettings({api}: {api: Backend | null}) {
     const t = useI18n();
     // Reactive read (NOT currentLanguage-style one-shot): the choice can
     // change while the resolved dictionary stays identical (explicit

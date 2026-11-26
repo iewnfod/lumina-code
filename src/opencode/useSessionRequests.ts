@@ -1,9 +1,10 @@
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
 import {debug as logDebug, error as logError} from "@tauri-apps/plugin-log";
 import {createModuleStore} from "../lib/moduleStore.ts";
-import type {OpencodeApi} from "./api/index.ts";
-import type {OpencodeEventHandler} from "./useOpencode.ts";
-import type {ChatMessage, EventMap, FormAnswer, FormRequest, PermissionDecision, PermissionRequest} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
+import type {ChatMessage, FormAnswer, FormRequest, PermissionDecision, PermissionRequest} from "../backend/types.ts";
+import type {EventMap} from "../backend/events.ts";
 import {peekSessionMessages, subscribeSessionMessages, trackedSessionIds} from "./useSessionMessages.ts";
 import {collectSessionSubagents, planApprovalPending, workApprovalPending} from "./sessionActivity.ts";
 import {peekHeld, subscribeHeld} from "./permissionJudge.ts";
@@ -132,8 +133,8 @@ export function peekSessionParent(childId: string): string | undefined {
 }
 
 export function useSessionRequests(
-    api: OpencodeApi | null,
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    api: Backend | null,
+    subscribe: (handler: BackendEventHandler) => () => void,
 ): {
     /** Pending permission requests (all sessions). */
     permissions: PermissionRequest[];

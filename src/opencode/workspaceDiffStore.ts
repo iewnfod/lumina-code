@@ -1,7 +1,7 @@
 import {debug as logDebug, error as logError} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {createKeyedStore} from "../lib/moduleStore.ts";
-import type {WorkspaceDiffEntry} from "./types.ts";
+import type {WorkspaceDiffEntry} from "../backend/types.ts";
 
 /**
  * The WORKSPACE-DIFF store — one cached working-copy diff per directory
@@ -37,11 +37,11 @@ const directories = createKeyedStore<string, DirectoryEntry>(
 // model, so this one broadcast stays hand-rolled.
 const diffListeners = new Set<(key: string) => void>();
 
-let apiSingleton: OpencodeApi | null = null;
+let apiSingleton: Backend | null = null;
 
 /** The wiring layer installs the current api handle (an identity change
  *  is a reconnect — loads must go through the CURRENT client). */
-export function setDiffApi(api: OpencodeApi | null): void {
+export function setDiffApi(api: Backend | null): void {
     apiSingleton = api;
 }
 
@@ -114,7 +114,7 @@ export async function loadWorkspaceDiff(directory: string | null): Promise<void>
     entry.diffLoading = true;
     notifyDiff(directory);
     try {
-        const list = await api.vcsDiff(directory);
+        const list = await api.workspaceDiff(directory);
         if (seq !== entry.seq) return;
         const wasFirstLoad = entry.diff === null;
         entry.diff = list;

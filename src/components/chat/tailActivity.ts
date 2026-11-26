@@ -1,4 +1,4 @@
-import {isAssistantMessage, isUserMessage, type ChatMessage} from "../../opencode/types.ts";
+import {isAssistantMessage, isUserMessage, type ChatMessage} from "../../backend/types.ts";
 import {effectiveTailPart} from "./messageParts.ts";
 
 /**

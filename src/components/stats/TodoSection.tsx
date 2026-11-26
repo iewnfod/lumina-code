@@ -1,7 +1,7 @@
 import {memo, useCallback, useEffect, useRef, useState} from "react";
 import {ArrowRight, Circle, CircleAlert, CircleCheck, ClipboardCheck, FileText, ListChecks} from "lucide-react";
 import {useI18n} from "../../hooks/i18n.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {findSessionArchive, findSessionTaskDir, readTaskDocument, stripPlanAnchor} from "../../opencode/planDocuments.ts";
 import type {SessionTodoItem, SessionTodos} from "../../opencode/sessionActivity.ts";
 import {FinishedTotal, StateChip, StatsSection} from "./statsChrome.tsx";

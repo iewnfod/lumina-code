@@ -1,6 +1,6 @@
 import {memo} from "react";
-import type {ChatMessage, ChatUserMessage} from "../../opencode/types.ts";
-import {isAssistantMessage, isUserMessage} from "../../opencode/types.ts";
+import type {ChatMessage, ChatUserMessage} from "../../backend/types.ts";
+import {isAssistantMessage, isUserMessage} from "../../backend/types.ts";
 import UserBubble, {type TranscriptEditProps} from "./UserBubble.tsx";
 import AssistantBlock from "./AssistantBlock.tsx";
 

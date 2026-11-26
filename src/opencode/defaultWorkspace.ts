@@ -1,5 +1,5 @@
 import {warn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 
 /**
  * The DAILY-MODE workspace (~/Documents/LuminaWorkspace): the fixed
@@ -150,13 +150,19 @@ function sessionMarkerContent(): string {
     return JSON.stringify({app: "lumina-code", kind: "session-folder", createdAt: new Date().toISOString()});
 }
 
+/** The backend slices this module needs — narrowed so each node-test fake
+ *  provides exactly what its helper calls (a full `Backend` satisfies
+ *  both; the projectPermissions.ts precedent). */
+export type WorkspaceFs = Pick<Backend, "readTextFile" | "writeTextFile">;
+export type WorkspaceLocation = Pick<Backend, "getLocation">;
+
 /** Read a candidate folder's marker, tolerating the fs/read
  * missing-DIRECTORY quirk: v2.0.11 answers 500 (not 404) when the
  * directory doesn't exist yet — for the name probe that is exactly
  * "free" (the ensureSeedFile precedent). Returns null = free name,
  * a string = taken; anything else rethrows (the caller refuses to
  * guess over an unreadable state). */
-async function probeSessionMarker(api: OpencodeApi, directory: string): Promise<string | null> {
+async function probeSessionMarker(api: WorkspaceFs, directory: string): Promise<string | null> {
     try {
         return await api.readTextFile(directory, SESSION_MARKER_NAME);
     } catch (e) {
@@ -175,7 +181,7 @@ async function probeSessionMarker(api: OpencodeApi, directory: string): Promise<
  * falls back to the workspace ROOT rather than hand the session a
  * directory the server's bash could not cd into). Never throws. */
 export async function resolveSessionDirectory(
-    api: OpencodeApi,
+    api: WorkspaceFs,
     workspace: string,
     prompt: string,
 ): Promise<string | null> {
@@ -220,7 +226,7 @@ export function defaultWorkspacePath(home: string): string {
  *  directory = the user's home). Null when the location read fails —
  *  callers degrade to no directory (the server's own default), never
  *  to a guessed path. */
-export async function resolveDefaultWorkspace(api: OpencodeApi): Promise<string | null> {
+export async function resolveDefaultWorkspace(api: WorkspaceLocation): Promise<string | null> {
     try {
         const location = await api.getLocation();
         const home = location?.directory;
@@ -235,7 +241,7 @@ export async function resolveDefaultWorkspace(api: OpencodeApi): Promise<string 
  *  effort — a failed ensure logs and returns so a first send is never
  *  blocked (the session still lands in the directory; only the
  *  seeding text is missing). */
-export async function ensureDefaultWorkspace(api: OpencodeApi, path: string): Promise<void> {
+export async function ensureDefaultWorkspace(api: WorkspaceFs, path: string): Promise<void> {
     const seeds: Record<string, string> = {
         "README.md": README_CONTENT,
         "AGENTS.md": AGENTS_CONTENT,
@@ -246,7 +252,7 @@ export async function ensureDefaultWorkspace(api: OpencodeApi, path: string): Pr
 }
 
 async function ensureSeedFile(
-    api: OpencodeApi,
+    api: WorkspaceFs,
     directory: string,
     name: string,
     content: string,

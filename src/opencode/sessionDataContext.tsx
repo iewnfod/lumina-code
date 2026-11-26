@@ -1,12 +1,12 @@
 import {createContext, useContext, useMemo, type ReactNode} from "react";
-import {useConnection} from "./connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {useSessions} from "./useSessions.ts";
 import {useSessionRequests} from "./useSessionRequests.ts";
 import {usePermissionJudge} from "../hooks/usePermissionJudge.ts";
 import {useSessionMessages, useSessionSeeded} from "./useSessionMessages.ts";
 import {useSessionActivity, useWorkspaceDiff} from "./useSessionActivity.ts";
 import {useWorkspaceDocuments} from "./workspaceDocuments.ts";
-import type {FormAnswer, FormRequest, OpencodeSession, PermissionDecision, PermissionRequest} from "./types.ts";
+import type {FormAnswer, FormRequest, AgentSession, PermissionDecision, PermissionRequest} from "../backend/types.ts";
 
 /**
  * The session-data context — the SESSION-domain third of the context
@@ -41,7 +41,7 @@ interface SessionDataContextValue {
     /** Root sessions on the server but NOT in the registry — the import
      *  candidates (sessions created by the TUI/CLI/other instances in
      *  the shared storage). */
-    foreignSessions: OpencodeSession[];
+    foreignSessions: AgentSession[];
     /** Grant whitelist membership to existing server sessions (import). */
     importSessions: (ids: string[]) => void;
     /** Pending server→user asks across ALL sessions (permission

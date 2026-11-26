@@ -1,5 +1,6 @@
 import {error as logError, info, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
+import {asOpenCode} from "../backend/opencode/index.ts";
 import {globalConfigTarget} from "./configFiles.ts";
 import {parseRegistryRaw} from "./sessionRegistry.ts";
 
@@ -55,14 +56,20 @@ export function unionIds(base: readonly string[], extra: readonly string[]): str
 /** The derived whitelist directory for the server this api points at
  * (per-handle cache: the mobile app can switch desktops, and the dir is
  * a SERVER-side fact derived from that server's config). */
-const dirCache = new WeakMap<OpencodeApi, string>();
+const dirCache = new WeakMap<Backend, string>();
 
-async function whitelistDir(api: OpencodeApi): Promise<string | null> {
+async function whitelistDir(api: Backend): Promise<string | null> {
     const cached = dirCache.get(api);
     if (cached) return cached;
+    // WHERE the file lives is OpenCode-specific: beside the backend's own
+    // config documents, a directory only this backend can name. Every
+    // other handle reads as "no shared half" — membership stays local-only,
+    // the documented degradation (same as a failed config listing).
+    const oc = asOpenCode(api);
+    if (!oc) return null;
     let entries;
     try {
-        entries = await api.listConfigEntries();
+        entries = await oc.listConfigEntries();
     } catch (e) {
         logWarn(`Shared whitelist: config listing failed (${e}) — staying local-only this call`).catch(() => {});
         return null;
@@ -98,7 +105,7 @@ export function serverWhitelistIds(): readonly string[] {
  * (adopting/pushing on an unreadable file could leak strangers into or
  * clobber the shared set). Updates the snapshot on success.
  */
-export async function readWhitelist(api: OpencodeApi): Promise<string[]> {
+export async function readWhitelist(api: Backend): Promise<string[]> {
     const dir = await whitelistDir(api);
     if (!dir) return snapshot;
     let raw: string | null;
@@ -118,7 +125,7 @@ export async function readWhitelist(api: OpencodeApi): Promise<string[]> {
 /** Never-throwing refresh for the relist path — a failed read keeps
  * the previous snapshot and logs (the local registry still carries
  * every id this device cares about). */
-export async function refreshWhitelist(api: OpencodeApi): Promise<void> {
+export async function refreshWhitelist(api: Backend): Promise<void> {
     try {
         await readWhitelist(api);
     } catch (e) {
@@ -146,7 +153,7 @@ export interface WhitelistMerge {
  * device's derivation stays self-consistent and the next successful
  * merge re-attempts the persisted union.
  */
-export async function mergeWhitelist(api: OpencodeApi, merge: WhitelistMerge): Promise<string[] | null> {
+export async function mergeWhitelist(api: Backend, merge: WhitelistMerge): Promise<string[] | null> {
     const dir = await whitelistDir(api);
     if (!dir) return null;
     let current: string[];

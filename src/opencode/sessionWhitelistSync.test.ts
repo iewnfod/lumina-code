@@ -23,7 +23,8 @@ class MemoryStorage {
 
 const {unionIds, readWhitelist, mergeWhitelist, serverWhitelistIds} = await import("./sessionWhitelistSync.ts");
 
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
+import {OpenCodeBackend} from "../backend/opencode/index.ts";
 
 /**
  * A minimal fake of the api surface the sync touches: config entries
@@ -38,32 +39,44 @@ function fakeApi(opts: {
     content?: string | null;
     readThrow?: {status?: number} | null;
     writeThrow?: boolean;
-} = {}): {api: OpencodeApi; writes: string[]; reads: number} {
+} = {}): {api: Backend; writes: string[]; reads: number} {
     const writes: string[] = [];
     let reads = 0;
     let content = opts.content ?? null;
-    const api = {
-        listConfigEntries: async () => {
-            if (opts.entries === "fail") throw new Error("config endpoint down");
-            return opts.entries ?? [{type: "document", path: "/cfg/opencode.json"}];
+    // A REAL adapter instance with the three methods overridden: the module
+    // narrows its handle with asOpenCode(), so a plain object would read
+    // as "not OpenCode" and silently degrade to local-only.
+    const api = Object.assign(
+        new OpenCodeBackend("http://opencode.test", "Basic opencode:x"),
+        {
+            listConfigEntries: async () => {
+                if (opts.entries === "fail") throw new Error("config endpoint down");
+                return opts.entries ?? [{type: "document", path: "/cfg/opencode.json"}];
+            },
+            readTextFile: async (_dir: string, _name: string) => {
+                reads += 1;
+                if (opts.readThrow) {
+                    const err = new Error("read failed");
+                    (err as {status?: number}).status = opts.readThrow.status;
+                    throw err;
+                }
+                return content;
+            },
+            writeTextFile: async (_path: string, text: string) => {
+                if (opts.writeThrow) throw new Error("write failed");
+                writes.push(text);
+                content = text;
+            },
         },
-        readTextFile: async (_dir: string, _name: string) => {
-            reads += 1;
-            if (opts.readThrow) {
-                const err = new Error("read failed");
-                (err as {status?: number}).status = opts.readThrow.status;
-                throw err;
-            }
-            return content;
-        },
-        writeTextFile: async (_path: string, text: string) => {
-            if (opts.writeThrow) throw new Error("write failed");
-            writes.push(text);
-            content = text;
-        },
-    } as unknown as OpencodeApi;
+    );
     return {api, writes, reads};
 }
+
+test("a backend that is not OpenCode has no shared half (local-only, never a crash)", async () => {
+    const other = {} as unknown as Backend; // any other backend: nothing OpenCode-shaped on it
+    assert.equal(await mergeWhitelist(other, {add: ["ses_x"]}), null);
+    assert.deepEqual(await readWhitelist(other), [...serverWhitelistIds()]); // the snapshot, untouched
+});
 
 test("unionIds: base order kept, adds appended, deduped", () => {
     assert.deepEqual(unionIds(["a", "b"], ["b", "c", "a"]), ["a", "b", "c"]);

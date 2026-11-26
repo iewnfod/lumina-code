@@ -1,4 +1,4 @@
-import type {UserMessageFile} from "../../opencode/types.ts";
+import type {UserMessageFile} from "../../backend/types.ts";
 import {dataUriToBytes, type DivertedAttachment} from "../../opencode/visionAttachments.ts";
 
 /**

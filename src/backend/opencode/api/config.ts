@@ -2,7 +2,7 @@ import type {
     McpServerInfo,
     OpencodeConfigEntry,
     OpencodePluginInfo,
-} from "../types.ts";
+} from "../wire.ts";
 import {ApiTransport} from "./transport.ts";
 
 /**
@@ -24,7 +24,7 @@ export interface ConfigApi {
 }
 
 /** The config domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const configApi: ConfigApi & ThisType<ApiTransport> = {
     /** Config documents + discovery directories, lowest → highest
      *  priority. The first entry is the GLOBAL config location. */

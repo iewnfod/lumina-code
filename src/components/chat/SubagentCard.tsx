@@ -1,6 +1,6 @@
 import {memo} from "react";
 import {AlertCircle, Bot, ShieldAlert} from "lucide-react";
-import type {AssistantToolPart} from "../../opencode/types.ts";
+import type {AssistantToolPart} from "../../backend/types.ts";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {usePendingRequests} from "../../opencode/sessionDataContext.tsx";

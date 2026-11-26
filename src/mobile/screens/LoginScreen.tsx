@@ -20,7 +20,7 @@ import {setMobileConnection} from "../../opencode/mobileConnection.ts";
  * i18n keys and the shared LuminaServerApi.login (same wire contract).
  *
  * Signing in does NOT probe the desktop route: the connection stage
- * (useOpencode's remote branch) owns the desktop-online gate for BOTH
+ * (useOpenCode's remote branch) owns the desktop-online gate for BOTH
  * fresh sign-ins and re-opens — a signed-in app that reopens with the
  * desktop offline lands on the welcome screen's error line (and keeps
  * retrying underneath), never a silently broken surface.

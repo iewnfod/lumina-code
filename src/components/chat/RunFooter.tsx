@@ -4,11 +4,11 @@ import {useI18n} from "../../hooks/i18n.tsx";
 import {useColors} from "../../hooks/colors.tsx";
 import {requestStatsFileDrill} from "../../hooks/useStatsPanelMode.ts";
 import {useCopy} from "../../hooks/useCopy.ts";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {useTurnEdits} from "../../opencode/turnEdits.ts";
 import {displayPath} from "../../lib/path.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
-import type {WorkspaceDiffEntry} from "../../opencode/types.ts";
+import type {WorkspaceDiffEntry} from "../../backend/types.ts";
 
 import {MONO_STYLE} from "./RequestCardChrome.tsx";
 import {formatCost, formatDuration, formatTokens} from "./usageStats.ts";

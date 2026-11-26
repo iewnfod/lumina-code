@@ -8,10 +8,10 @@ import {useI18n} from "../../hooks/i18n.tsx";
 import {useColors} from "../../hooks/colors.tsx";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
 import {folderLabel} from "../../lib/path.ts";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {fetchMcpLogs, mcpLogFile, resolveOpencodeDataDir, type McpLogLine} from "../../opencode/mcpLogs.ts";
 import {useExtensions, type ManagedPluginRow, type ToggleError} from "../../opencode/useExtensions.ts";
-import type {McpServerInfo} from "../../opencode/types.ts";
+import type {McpServerInfo} from "../../backend/opencode/index.ts";
 
 /**
  * The Plugins & MCP pane of the settings PAGE (formerly its own

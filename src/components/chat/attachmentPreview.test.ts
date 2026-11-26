@@ -11,7 +11,7 @@ import {
     previewKind,
     splitFilePath,
 } from "./attachmentPreview.ts";
-import type {UserMessageFile} from "../../opencode/types.ts";
+import type {UserMessageFile} from "../../backend/types.ts";
 
 function file(fields: Partial<UserMessageFile>): UserMessageFile {
     return fields;

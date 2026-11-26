@@ -15,6 +15,8 @@ import {
     composeTasksDoc,
     configGuideFor,
     customSystemPrompt,
+    documentReadCorrection,
+    DOCUMENT_TOOL_HINT,
     errorFingerprint,
     gateIsCurrent,
     historyFileName,
@@ -500,6 +502,93 @@ test("renderStallWarning gates the inspection warning to build only", () => {
     assert.ok(renderStallWarning(err, "build"));
     assert.ok(renderStallWarning(err, "lumina-daily"));
     assert.equal(renderStallWarning({repeatedError: null, stagnantSteps: 0}, "build"), null);
+});
+
+// --- documentReadCorrection (the read-PDF runtime half) ---------------------
+
+/** A read tool part over a document path whose result carries the binary
+ * file part (the incident's persisted shape — `path` field, content with
+ * a text line + a file part). */
+function readDocPart(path, over = {}) {
+    return {
+        type: "tool",
+        name: "read",
+        state: {
+            status: "completed",
+            input: {path},
+            content: [
+                {type: "text", text: "PDF read successfully"},
+                {type: "file", uri: "data:application/pdf;base64,JVBERi0xLjUK"},
+            ],
+            ...over,
+        },
+    };
+}
+
+test("documentReadCorrection flags a read-on-PDF file part, naming the file", () => {
+    const messages = [step([readDocPart("/home/me/COMP 3270/GUIDE.pdf")])];
+    const correction = documentReadCorrection(messages);
+    assert.ok(correction, "no correction for a read-on-PDF file part");
+    assert.ok(correction.includes("GUIDE.pdf"), "the correction must name the file");
+    assert.ok(correction.includes("read_document"), "the correction must point at read_document");
+    // The incident recorded `path`; the schema field `filePath` matches too.
+    const filePathShape = step([
+        {
+            type: "tool",
+            name: "read",
+            state: {status: "completed", input: {filePath: "/x/report.docx"}, content: [{type: "file"}]},
+        },
+    ]);
+    assert.ok(documentReadCorrection([filePathShape])?.includes("report.docx"));
+});
+
+test("documentReadCorrection retires once read_document touches the same file", () => {
+    // Completed read_document on the same basename → silent.
+    const fixed = [
+        step([readDocPart("/a/GUIDE.pdf")]),
+        step([{type: "tool", name: "read_document", state: {status: "completed", input: {path: "/a/GUIDE.pdf"}}}]),
+    ];
+    assert.equal(documentReadCorrection(fixed), null);
+    // An ERRED read_document still proves the model found the tool — its
+    // own error carries the next-step guidance, ours would be noise.
+    const erred = [
+        step([readDocPart("/a/GUIDE.pdf")]),
+        step([{type: "tool", name: "read_document", state: {status: "error", input: {path: "/a/GUIDE.pdf"}}}]),
+    ];
+    assert.equal(documentReadCorrection(erred), null);
+    // A read_document on a DIFFERENT file does not retire the correction.
+    const other = [
+        step([readDocPart("/a/GUIDE.pdf")]),
+        step([{type: "tool", name: "read_document", state: {status: "completed", input: {path: "/a/other.pdf"}}}]),
+    ];
+    assert.ok(documentReadCorrection(other));
+});
+
+test("documentReadCorrection ignores plain reads, text files and pending calls", () => {
+    // A normal text read: no file part, nothing to correct.
+    const text = step([
+        {type: "tool", name: "read", state: {status: "completed", input: {path: "/a/src/main.ts"}, content: [{type: "text", text: "…"}]}},
+    ]);
+    assert.equal(documentReadCorrection([text]), null);
+    // A .md file is not a document-format read (read extracts it fine).
+    const md = step([readDocPart("/a/README.md")]);
+    assert.equal(documentReadCorrection([md]), null);
+    // An error-settled read never produced the attachment.
+    const failed = step([readDocPart("/a/GUIDE.pdf", {status: "error"})]);
+    assert.equal(documentReadCorrection([failed]), null);
+    // Misses outside the window slide away (the correction is volatile
+    // tail content, not a permanent transcript annotation).
+    const old = [
+        step([readDocPart("/a/GUIDE.pdf")]),
+        ...Array.from({length: 20}, () => step([{type: "tool", name: "read", state: {status: "completed", input: {path: "/a/x.ts"}}}])),
+    ];
+    assert.equal(documentReadCorrection(old), null);
+});
+
+test("DOCUMENT_TOOL_HINT teaches the error signal and the tool paths", () => {
+    assert.ok(DOCUMENT_TOOL_HINT.includes("read_document"));
+    assert.ok(DOCUMENT_TOOL_HINT.includes("vision"));
+    assert.ok(DOCUMENT_TOOL_HINT.includes("does not support"));
 });
 
 // --- tool discovery (search_tools' pure halves) ---

@@ -110,7 +110,7 @@ pnpm tauri dev
 * CEF 壳是 `cef/` 下的第二个应用 crate，将同一前端跑在 Tauri v3 alpha + 内置 Chromium 上 —— 面向 WebKitGTK 表现异常的 Linux 环境。需要 `~/.local/share/cef/` 下的共享 CEF 发行版。
 * 移动端复用仓库前端作为第二个 Vite 入口（`mobile/`）；Android 构建需要 SDK/NDK —— 详见 [mobile/README.md](./mobile/README.md)。
 * 让开发环境指向其他服务器二进制：`OPENCODE_BIN=/path/to/opencode pnpm tauri dev`。
-* 服务器版本钉扎在三处，必须一同变更：`scripts/fetch-opencode.mjs` 的 `OPENCODE_VERSION`、`src-tauri/src/opencode/mod.rs` 的 `EXPECTED_OPENCODE_VERSION`、以及 `package.json` 中精确钉扎的 `@opencode-ai/sdk`。
+* 服务器版本钉扎在两处，必须一同变更：`scripts/fetch-opencode.mjs` 的 `OPENCODE_VERSION`、`src-tauri/src/opencode/mod.rs` 的 `EXPECTED_OPENCODE_VERSION`。
 * 完整架构指南见 [AGENTS.md](./AGENTS.md)。
 
 ### 自行构建各个版本

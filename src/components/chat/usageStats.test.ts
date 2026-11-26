@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {cacheHitRate, formatCost, formatTokens, lastContextMessage, ringFraction, totalTokens, type UsageTokens} from "./usageStats.ts";
-import type {ChatAssistantMessage, ChatMessage, ChatUserMessage} from "../../opencode/types.ts";
+import type {ChatAssistantMessage, ChatMessage, ChatUserMessage} from "../../backend/types.ts";
 
 /**
  * Pure-logic tests for the composer's usage ring: how the current context

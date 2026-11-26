@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import type {AssistantToolPart} from "../../opencode/types.ts";
+import type {AssistantToolPart} from "../../backend/types.ts";
 import {errorText, inputStr, readOutputIsDirectory, toolDisplayName, toolOutputIsMarkdown} from "./toolMeta.ts";
 import enUs from "../../i18n/en-us.ts";
 

@@ -4,11 +4,11 @@ import {open as openDialog} from "@tauri-apps/plugin-dialog";
 import {warn} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
 import {sessionMode} from "../../opencode/appMode.ts";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {probeDirectoryInRepo} from "../../opencode/gitRepo.ts";
 import {registeredSessionIds, unionMembership} from "../../opencode/sessionRegistry.ts";
 import {serverWhitelistIds} from "../../opencode/sessionWhitelistSync.ts";
-import type {OpencodeProject} from "../../opencode/types.ts";
+import type {ProjectInfo} from "../../backend/types.ts";
 import {folderLabel} from "../../lib/path.ts";
 import PopoverMenu, {MenuItem, MenuLabel} from "../ui/PopoverMenu.tsx";
 import ToolbarButton from "./ToolbarButton.tsx";
@@ -44,7 +44,7 @@ export default function DirectoryPicker({
     const colors = useColors();
     const t = useI18n();
     const {api} = useConnection();
-    const [projects, setProjects] = useState<OpencodeProject[]>([]);
+    const [projects, setProjects] = useState<ProjectInfo[]>([]);
     // The directory awaiting the NON-REPO confirmation (dev mode): a
     // picked directory that probed as "not inside a git work tree"
     // parks here until the modal's verdict — 创建仓库 / 无视风险继续
@@ -86,7 +86,7 @@ export default function DirectoryPicker({
             try {
                 const [projects, sessions, location] = await Promise.all([
                     api.listProjects(),
-                    api.listSessions(),
+                    api.listSessions().then(({sessions}) => sessions),
                     api.getLocation(),
                 ]);
                 if (cancelled) return;
@@ -111,7 +111,7 @@ export default function DirectoryPicker({
                         .map((s) => s.directory ?? s.location?.directory)
                         .filter((d): d is string => !!d),
                 );
-                const byCanonical = new Map<string, OpencodeProject>();
+                const byCanonical = new Map<string, ProjectInfo>();
                 for (const p of (projects ?? [])
                     .filter((p) =>
                         p.canonical && p.canonical !== "/" && p.canonical !== "." &&

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {visibleStepError} from "./messageParts.ts";
-import type {ChatAssistantMessage, ChatMessage} from "../../opencode/types.ts";
+import type {ChatAssistantMessage, ChatMessage} from "../../backend/types.ts";
 
 const user: ChatMessage = {id: "u1", type: "user", text: "hi"};
 

@@ -1,4 +1,4 @@
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {readStoredZipEntry} from "../lib/zipReader.ts";
 
 /**
@@ -31,7 +31,7 @@ export function planFileSlugTs(title: string): string {
 
 /** fs/read that treats every failure as "absent" (a missing file is the
  * common case while probing — see api.ts for the v2.0.11 quirks). */
-async function readOrNull(api: OpencodeApi, directory: string, file: string): Promise<string | null> {
+async function readOrNull(api: Backend, directory: string, file: string): Promise<string | null> {
     try {
         return await api.readTextFile(directory, file);
     } catch {
@@ -48,7 +48,7 @@ async function readOrNull(api: OpencodeApi, directory: string, file: string): Pr
  * mirror.
  */
 export async function findSessionTaskDir(
-    api: OpencodeApi,
+    api: Backend,
     directory: string,
     sessionId: string,
     title: string,
@@ -66,7 +66,7 @@ export async function findSessionTaskDir(
 /** Read one document out of the session's (already resolved) task
  * directory. Null when the file is absent. */
 export function readTaskDocument(
-    api: OpencodeApi,
+    api: Backend,
     directory: string,
     dirName: string,
     file: "plan.md" | "report.md",
@@ -83,7 +83,7 @@ export function readTaskDocument(
  * Null when no archive matches.
  */
 export async function findSessionArchive(
-    api: OpencodeApi,
+    api: Backend,
     directory: string,
     sessionId: string,
     title: string,

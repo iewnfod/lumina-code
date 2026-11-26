@@ -2,7 +2,7 @@ import type {
     IntegrationInfo,
     OAuthAttempt,
     OAuthAttemptStatus,
-} from "../types.ts";
+} from "../wire.ts";
 import {ApiTransport} from "./transport.ts";
 
 /**
@@ -25,7 +25,7 @@ export interface IntegrationApi {
 }
 
 /** The integrations domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const integrationsApi: IntegrationApi & ThisType<ApiTransport> = {
     /** Every authenticatable provider with its auth methods and current
      *  connections. Response is `{location, data}` (NOT envelope-wrapped). */

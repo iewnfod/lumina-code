@@ -1,6 +1,7 @@
 import test from "node:test";
+import type {GitProbeBackend} from "./appMode.ts";
 import assert from "node:assert/strict";
-import type {OpencodeSession} from "./types.ts";
+import type {AgentSession} from "../backend/types.ts";
 
 /**
  * appMode's persisted read shape (the storage-stub + dynamic-import
@@ -27,7 +28,7 @@ const storage = new MemoryStorage();
 
 const {setAppMode, modeMetadata, sessionMode, pickableAgents} = await import("./appMode.ts");
 
-function session(metadata?: Record<string, unknown>): Pick<OpencodeSession, "metadata"> {
+function session(metadata?: Record<string, unknown>): Pick<AgentSession, "metadata"> {
     return {metadata};
 }
 
@@ -87,20 +88,20 @@ function loadModule(tag: string): Promise<AppModeModule> {
     return import(`./appMode.ts?${tag}`) as Promise<AppModeModule>;
 }
 
-function probeApi(exit: number | Error): {api: import("./api/index.ts").OpencodeApi; commands: string[]} {
+function probeApi(exit: number | Error): {api: GitProbeBackend; commands: string[]} {
     const commands: string[] = [];
-    const api = {
+    const api: GitProbeBackend = {
         getLocation: () => Promise.resolve({directory: "/home/u"}),
         spawnShell: (command: string, cwd: string) => {
             commands.push(`${command} @ ${cwd}`);
             if (exit instanceof Error) return Promise.reject(exit);
-            return Promise.resolve({id: "sh1"});
+            return Promise.resolve({id: "sh1", status: "running", command, cwd, shell: "", file: ""});
         },
         awaitShell: (id: string) => {
             assert.equal(id, "sh1");
             return exit instanceof Error ? Promise.reject(exit) : Promise.resolve({exit, output: ""});
         },
-    } as unknown as import("./api/index.ts").OpencodeApi;
+    };
     return {api, commands};
 }
 

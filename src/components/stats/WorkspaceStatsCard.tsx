@@ -1,5 +1,5 @@
 import {memo, useEffect, useRef} from "react";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {useSessionActivityOf, useWorkspaceDiffOf, useWorkspaceDocumentsOf} from "../../opencode/sessionDataContext.tsx";
 import type {AppMode} from "../../opencode/appMode.ts";
 import {refreshWorktreeSync, syncWorktreeNow, useWorktreeSyncOf} from "../../opencode/useWorktreeSync.ts";

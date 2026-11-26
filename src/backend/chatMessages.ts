@@ -1,9 +1,9 @@
 /**
- * The transcript's message view model — hand-defined from live observation
- * of server v2.0.x. Split from types.ts (the pure wire types stay there)
- * because this family mixes wire shapes with LOCAL-ONLY fields stamped by
- * the frontend's optimistic UI (localKey / sendFailed / command), so the
- * two evolve on different axes (server upgrades vs interaction rework).
+ * The transcript's message view model — part of the backend contract
+ * (docs/BACKEND_CONTRACT.md §3). Split from types.ts because this family
+ * mixes backend-produced shapes with LOCAL-ONLY fields stamped by the
+ * frontend's optimistic UI (localKey / sendFailed / command), so the two
+ * evolve on different axes (backend upgrades vs interaction rework).
  * types.ts re-exports everything from here, so importing from either file
  * keeps working (§3.2 single source).
  */

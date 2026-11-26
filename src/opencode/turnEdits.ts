@@ -1,14 +1,14 @@
 import {useEffect, useSyncExternalStore} from "react";
 import {error as logError} from "@tauri-apps/plugin-log";
 import {createKeyedStore} from "../lib/moduleStore.ts";
-import type {OpencodeApi} from "./api/index.ts";
-import type {WorkspaceDiffEntry} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {WorkspaceDiffEntry} from "../backend/types.ts";
 
 /**
  * The per-turn EDIT SUMMARY store: one entry per (session, user message)
  * pair holding the files that prompt's TURN changed and the summed
  * line counts — the data behind the run footer's edits chip
- * (api.sessionTurnDiff, the server's snapshot-based per-turn diff).
+ * (api.turnDiff, the server's snapshot-based per-turn diff).
  *
  * Module store + useSyncExternalStore binding (the sessionStopping /
  * useSessionMessages snapshot pattern): a turn's diff is IMMUTABLE once
@@ -54,7 +54,7 @@ function key(sessionId: string, userMessageId: string): string {
  *  are no-ops whether loading, ready or errored). Nullish ids no-op so
  *  callers don't have to pre-gate. */
 export function ensureTurnEdits(
-    api: OpencodeApi | null,
+    api: Pick<Backend, "turnDiff"> | null,
     sessionId: string | null,
     userMessageId: string | null,
 ): void {
@@ -62,7 +62,7 @@ export function ensureTurnEdits(
     const k = key(sessionId, userMessageId);
     if (entries.peek(k) !== undefined) return;
     entries.set(k, {status: "loading", files: [], added: 0, removed: 0});
-    api.sessionTurnDiff(sessionId, userMessageId).then((files) => {
+    api.turnDiff(sessionId, userMessageId).then((files) => {
         const totals = summarizeTurnDiff(files);
         entries.set(k, {status: "ready", files, added: totals.added, removed: totals.removed});
     }).catch((e) => {
@@ -87,7 +87,7 @@ const NO_EDITS: TurnEdits = {status: "loading", files: [], added: 0, removed: 0}
  *  also ensure the fetch. Nullish ids read as a permanent loading state
  *  (callers with no user message simply never render the chip). */
 export function useTurnEdits(
-    api: OpencodeApi | null,
+    api: Pick<Backend, "turnDiff"> | null,
     sessionId: string | null,
     userMessageId: string | null,
 ): TurnEdits {

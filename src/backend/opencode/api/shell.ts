@@ -1,4 +1,4 @@
-import type {ShellInfo, ShellOutput} from "../types.ts";
+import type {ShellInfo, ShellOutput} from "../../types.ts";
 import {ApiTransport} from "./transport.ts";
 
 /**
@@ -25,7 +25,7 @@ export interface ShellApi {
 }
 
 /** The shell domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const shellApi: ShellApi & ThisType<ApiTransport & ShellApi> = {
     /** RUNNING shell commands only (exited ones drop off the list; read
      *  those through {@link getShell}/{@link shellOutput} while the server

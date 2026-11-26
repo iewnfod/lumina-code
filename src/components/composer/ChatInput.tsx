@@ -3,14 +3,14 @@ import {AlertCircle, Pencil, X} from "lucide-react";
 import {LexicalComposer} from "@lexical/react/LexicalComposer";
 import {error} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import type {
     ChatUserMessage,
     ComposerAttachment,
     ComposerFileRef,
-    OpencodeCommand,
+    CommandInfo,
     PendingCommand,
-} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
 import type {ContextUsage} from "../chat/usageStats.ts";
 import {useComposerSelection} from "./selectionContext.tsx";
 import {compressImageFile} from "../../lib/imageCompress.ts";
@@ -133,10 +133,10 @@ const ChatInput = memo(function ChatInput({
     useEffect(() => {
         saveDraftAttachments(draftKey, attachments);
     }, [draftKey, attachments]);
-    const [commands, setCommands] = useState<OpencodeCommand[]>([]);
+    const [commands, setCommands] = useState<CommandInfo[]>([]);
     // The list last fetched, keyed by its directory — remounts for the
     // same directory reuse it, a directory change re-queries.
-    const commandsRef = useRef<{directory: string | null; list: OpencodeCommand[]} | null>(null);
+    const commandsRef = useRef<{directory: string | null; list: CommandInfo[]} | null>(null);
     const [canSend, setCanSend] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     // Imperative handle into the editor (submit, edit-mode entry) — the

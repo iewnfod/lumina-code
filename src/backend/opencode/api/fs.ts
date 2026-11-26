@@ -26,7 +26,7 @@ async function readOrNull<T>(run: () => Promise<T>): Promise<T | null> {
 }
 
 /** The fs domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const fsApi: FsApi & ThisType<ApiTransport> = {
     /** Read one file as text, relative to a directory (fs/read is confined
      *  to the location — unlike fs/write). Returns null when the file

@@ -1,6 +1,7 @@
 import {useEffect, useState} from "react";
 import {info, warn as logWarn, error as logError} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
+import type {Backend} from "../../backend/backend.ts";
+import {asOpenCode} from "../../backend/opencode/index.ts";
 import {readGlobalConfig} from "../../opencode/configFiles.ts";
 import {
     luminaToolsPluginPath,
@@ -34,7 +35,7 @@ import SectionHeader from "./SectionHeader.tsx";
  * contract as the Model pane's config editors. Split from
  * GeneralSettings.tsx (a server-config editor among instant-apply rows).
  */
-export default function SystemPromptSection({api}: {api: OpencodeApi | null}) {
+export default function SystemPromptSection({api}: {api: Backend | null}) {
     const colors = useColors();
     const t = useI18n();
     /** The value persisted on the server (always trimmed); null while
@@ -51,9 +52,13 @@ export default function SystemPromptSection({api}: {api: OpencodeApi | null}) {
     const [savedFlash, setSavedFlash] = useState(false);
 
     useEffect(() => {
-        if (!api) return;
+        // The system prompt lives in OpenCode's own config document (the
+        // lumina-tools plugin entry) — with any other backend there is
+        // nothing to load or save, and the editor stays disabled.
+        const oc = asOpenCode(api);
+        if (!oc) return;
         let cancelled = false;
-        readGlobalConfig(api).then((doc) => {
+        readGlobalConfig(oc).then((doc) => {
             if (cancelled) return;
             if (!doc) {
                 setLoadFailed(true);
@@ -97,15 +102,16 @@ export default function SystemPromptSection({api}: {api: OpencodeApi | null}) {
      * saved in the Model pane meanwhile survives — the installer's options
      * argument replaces the stored options wholesale). */
     const save = () => {
-        if (!api || busy || saved === null) return;
+        const oc = asOpenCode(api);
+        if (!oc || busy || saved === null) return;
         setBusy(true);
-        readGlobalConfig(api).then((doc) => {
+        readGlobalConfig(oc).then((doc) => {
             if (!doc) throw new Error("no-config-target");
             const current = doc.text === null || doc.text === ""
                 ? {}
                 : readLuminaToolsOptions(doc.text, luminaToolsPluginPath(doc.target.directory));
             if (current === null) throw new Error("invalid-config");
-            return ensureLuminaToolsPlugin(api, withSystemPrompt(current, draft));
+            return ensureLuminaToolsPlugin(oc, withSystemPrompt(current, draft));
         }).then((result) => {
             if (result.status === "skipped") {
                 setActionError(`${t["Save failed"]}: ${result.reason}`);

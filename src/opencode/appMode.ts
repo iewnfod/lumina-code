@@ -2,8 +2,8 @@ import {useEffect, useSyncExternalStore} from "react";
 import {warn} from "@tauri-apps/plugin-log";
 import {createPersistedStore} from "../lib/persistedStore.ts";
 import {createModuleStore} from "../lib/moduleStore.ts";
-import type {OpencodeApi} from "./api/index.ts";
-import type {OpencodeSession} from "./types.ts";
+import type {Backend} from "../backend/backend.ts";
+import type {AgentSession} from "../backend/types.ts";
 import {LUMINA_DAILY_AGENT_ID} from "./toolPluginConfig.ts";
 
 /**
@@ -111,6 +111,10 @@ export function gitProbed(): boolean {
 }
 
 // One in-flight promise (the useBlurMyShell probe-dedupe pattern):
+/** The backend slice the git probe needs — narrowed so the node-test fake
+ *  provides exactly what the probe calls (a full `Backend` satisfies it). */
+export type GitProbeBackend = Pick<Backend, "getLocation" | "spawnShell" | "awaitShell">;
+
 // StrictMode double-mounts and every api consumer probing at once must
 // share one shell round trip.
 let probeInFlight: Promise<void> | null = null;
@@ -119,7 +123,7 @@ let probeInFlight: Promise<void> | null = null;
  *  verdict. A failed probe records NOTHING (stays unknown — see the
  *  gate note); the next connection re-probes. Either way the attempt
  *  settles the probed flag (the boot gate's condition). */
-export async function probeGitAvailability(api: OpencodeApi): Promise<void> {
+export async function probeGitAvailability(api: GitProbeBackend): Promise<void> {
     if (gitStore.get() === true || gitStore.get() === false) {
         probedStore.set(true); // settled by an earlier attempt this run
         return;
@@ -150,7 +154,7 @@ export async function probeGitAvailability(api: OpencodeApi): Promise<void> {
  *  (AppBody, beside the connect-time installers): the phone layout's
  *  SessionBar is lazily mounted (the drawer), so a sidebar mount point
  *  would leave the probe unstarted through the whole boot. */
-export function useGitProbe(api: OpencodeApi | null): void {
+export function useGitProbe(api: GitProbeBackend | null): void {
     useEffect(() => {
         if (api) void probeGitAvailability(api);
     }, [api]);
@@ -165,7 +169,7 @@ export function modeMetadata(mode: AppMode): {mode: AppMode} {
 
 /** Which half of the sidebar a session belongs to. Unstamped sessions
  *  (older builds, TUI/CLI, imports) are "dev". */
-export function sessionMode(session: Pick<OpencodeSession, "metadata">): AppMode {
+export function sessionMode(session: Pick<AgentSession, "metadata">): AppMode {
     return session.metadata?.["mode"] === "daily" ? "daily" : "dev";
 }
 

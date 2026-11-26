@@ -1,5 +1,5 @@
 import {createContext, useContext, useMemo, type ReactNode} from "react";
-import type {SessionModelRef, SessionUsage} from "../../opencode/types.ts";
+import type {SessionModelRef, SessionUsage} from "../../backend/types.ts";
 
 /**
  * The composer's SELECTION channel — the agent/model/directory/branch

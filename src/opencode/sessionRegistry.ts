@@ -1,6 +1,6 @@
 import {info} from "@tauri-apps/plugin-log";
 import {createPersistedStore} from "../lib/persistedStore.ts";
-import type {OpencodeSession} from "./types.ts";
+import type {AgentSession} from "../backend/types.ts";
 
 /**
  * THE sidebar's session whitelist: the ids of sessions created by THIS app's
@@ -99,7 +99,7 @@ export function unregisterSession(id: string): void {
  *  client-side. Both the sidebar view and the import candidate set
  *  filter on this, and the registry's one-time ADOPTION depends on it
  *  too (helper sessions must never be adopted wholesale). */
-export function isRootSession(s: OpencodeSession): boolean {
+export function isRootSession(s: AgentSession): boolean {
     return !s.parentID && s.metadata?.["source"] !== "lumina-tools";
 }
 
@@ -115,7 +115,7 @@ export function isRootSession(s: OpencodeSession): boolean {
 export const CLIENT_SOURCE = "lumina-code";
 
 /** Whether the session was created by a Lumina Code client. */
-export function isClientSession(s: OpencodeSession): boolean {
+export function isClientSession(s: AgentSession): boolean {
     return s.metadata?.["source"] === CLIENT_SOURCE;
 }
 
@@ -129,7 +129,7 @@ export function isClientSession(s: OpencodeSession): boolean {
  *  `foreignSessions` on their own. Returns the newly registered ids
  *  (for aggregate logging); an UNADOPTED registry (null) registers
  *  nothing — the one-time adoption covers everything visible. */
-export function autoRegisterClientSessions(raw: readonly OpencodeSession[]): string[] {
+export function autoRegisterClientSessions(raw: readonly AgentSession[]): string[] {
     const registered = store.get();
     if (registered === null) return [];
     const members = new Set(registered);
@@ -151,10 +151,10 @@ export function autoRegisterClientSessions(raw: readonly OpencodeSession[]): str
  *  seed's one-time adoption runs before any import UI is reachable)
  *  imports nothing. */
 export function importableSessions(
-    raw: readonly OpencodeSession[],
+    raw: readonly AgentSession[],
     registered: readonly string[] | null,
     shared: readonly string[] = [],
-): OpencodeSession[] {
+): AgentSession[] {
     if (registered === null) return [];
     const members = unionMembership(registered, shared);
     return raw.filter((s) => isRootSession(s) && !members.has(s.id));
@@ -193,12 +193,12 @@ export function adoptSessions(ids: readonly string[]): void {
  *  the seed-time prune set. An EMPTY server list prunes NOTHING: transient
  *  empty reads are a documented storage-lock race, and wiping the registry
  *  on one would be catastrophic. A POSSIBLY-TRUNCATED list prunes nothing
- *  either: GET /api/session is fetched with a large explicit limit (see
- *  api/sessions.ts' quirk note), and a list of exactly that length means
- *  the storage may hold MORE sessions beyond the cut — pruning against a
+ *  either: the backend reports whether its list is complete
+ *  (`Backend.listSessions` → `complete: false`; on OpenCode that covers
+ *  the session endpoint's hidden limit), and an incomplete list means the
+ *  storage may hold MORE sessions beyond the cut — pruning against a
  *  partial list is what silently deleted membership for older sessions
- *  (the "吞会话" bug). The caller (useSessions' seed) computes the flag
- *  from `raw.length >= SESSIONS_LIST_LIMIT`. */
+ *  (the "吞会话" bug). The caller (useSessions' seed) passes that flag. */
 export function missingRegisteredIds(
     registered: readonly string[] | null,
     serverIds: readonly string[],

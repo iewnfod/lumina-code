@@ -1,9 +1,9 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {globalConfigTarget} from "./configFiles.ts";
 import {serializeConfigWrite} from "./pluginConfigShared.ts";
-import {useConnection} from "./connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {
     disabledPluginIds,
     mergeMcpDisabled,
@@ -12,7 +12,12 @@ import {
     mcpServerTypes,
     pluginDirectiveDocument,
 } from "./pluginsMcp.ts";
-import type {McpServerInfo, OpencodeConfigEntry, OpencodePluginInfo} from "./types.ts";
+import {
+    asOpenCode,
+    type McpServerInfo,
+    type OpencodeConfigEntry,
+    type OpencodePluginInfo,
+} from "../backend/opencode/index.ts";
 
 /**
  * The Plugins & MCP management surface's stateful half (the pure
@@ -119,12 +124,15 @@ export function useExtensions(open: boolean): ExtensionsState {
     // In-flight toggle keys (the re-entry fence — mirrors the `pending`
     // state but readable synchronously inside runToggle).
     const inFlightRef = useRef<Set<string>>(new Set());
-    const apiRef = useRef<OpencodeApi | null>(null);
+    const apiRef = useRef<Backend | null>(null);
     apiRef.current = api;
     const seqRef = useRef(0);
 
     const reload = useCallback(() => {
-        const current = apiRef.current;
+        // Plugins, MCP servers and config documents are OpenCode's own
+        // machinery (the host-specific surface) — any other backend leaves
+        // the pane empty.
+        const current = asOpenCode(apiRef.current);
         if (!current) return;
         const seq = ++seqRef.current;
         setLoading(true);

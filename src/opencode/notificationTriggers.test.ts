@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type {OpencodeSession} from "./types.ts";
+import type {AgentSession} from "../backend/types.ts";
 import {
     attentionTitleKey,
     notifySubject,
@@ -78,7 +78,7 @@ test("title keys map reasons and kinds", () => {
     assert.equal(attentionTitleKey("permission"), "An action needs your approval");
 });
 
-function session(fields: Partial<OpencodeSession>): OpencodeSession {
+function session(fields: Partial<AgentSession>): AgentSession {
     return {id: "s1", projectID: "p1", ...fields};
 }
 

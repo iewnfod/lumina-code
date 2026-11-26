@@ -1,6 +1,6 @@
 import {useSyncExternalStore} from "react";
 import {info as logInfo} from "@tauri-apps/plugin-log";
-import type {WorkspaceDiffEntry} from "../opencode/types.ts";
+import type {WorkspaceDiffEntry} from "../backend/types.ts";
 import type {SessionSubagentRef} from "../opencode/sessionActivity.ts";
 import type {DocRow} from "../opencode/workspaceDocuments.ts";
 import {createModuleStore} from "../lib/moduleStore.ts";

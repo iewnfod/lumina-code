@@ -4,7 +4,7 @@ import {useI18n} from "../hooks/i18n.tsx";
 import {isMobileApp} from "../lib/platform.ts";
 import {useGitProbed} from "../opencode/appMode.ts";
 import {useCatalog} from "../opencode/catalogContext.tsx";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {useSessionData} from "../opencode/sessionDataContext.tsx";
 import {ensureSessionSeeded, useSessionSeeded} from "../opencode/useSessionMessages.ts";
 import ExitPresence from "./ui/ExitPresence.tsx";

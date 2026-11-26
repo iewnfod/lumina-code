@@ -1,5 +1,5 @@
 import {error as logError, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 
 /**
  * Reading ONE MCP server's log out of the opencode main log — the only
@@ -117,14 +117,14 @@ export interface ShellRunResult {
     output: string;
 }
 
-async function runShell(api: OpencodeApi, command: string, cwd: string): Promise<ShellRunResult> {
+async function runShell(api: Backend, command: string, cwd: string): Promise<ShellRunResult> {
     const info = await api.spawnShell(command, cwd);
     return api.awaitShell(info.id);
 }
 
 /** Resolve the opencode data directory through the shell probe (one
  * round trip — cache the result per modal session). */
-export async function resolveOpencodeDataDir(api: OpencodeApi, cwd: string): Promise<string> {
+export async function resolveOpencodeDataDir(api: Backend, cwd: string): Promise<string> {
     const probe = await runShell(api, shellProbeCommand(), cwd);
     if (probe.exit !== 0) throw new Error(`data-dir probe exited ${probe.exit}`);
     const dir = parseShellProbe(probe.output);
@@ -145,7 +145,7 @@ export function mcpLogFile(dataDir: string): string {
  * PowerShell pipeline. Throws on total failure — the caller surfaces
  * the error; every failure logs through the plugin logger. */
 export async function fetchMcpLogs(
-    api: OpencodeApi,
+    api: Backend,
     server: string,
     cwd: string,
     logFile: string,

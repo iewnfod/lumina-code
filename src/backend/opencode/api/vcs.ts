@@ -1,4 +1,4 @@
-import type {WorkspaceDiffEntry} from "../types.ts";
+import type {WorkspaceDiffEntry} from "../../types.ts";
 import {ApiTransport} from "./transport.ts";
 
 /**
@@ -8,31 +8,25 @@ import {ApiTransport} from "./transport.ts";
  * server v2.0.11.
  */
 export interface VcsApi {
-    vcsDiff(
+    workspaceDiff(
         directory: string | null,
         opts?: {context?: number},
     ): Promise<WorkspaceDiffEntry[]>;
-    sessionTurnDiff(
+    turnDiff(
         sessionId: string,
         from: string,
         opts?: {context?: number},
     ): Promise<WorkspaceDiffEntry[]>;
     listBranches(directory: string | null): Promise<string[]>;
-    listWorktrees(projectID: string): Promise<{directory: string; strategy?: string}[]>;
     createWorktree(input: {
         projectID: string;
         branch?: string;
         name?: string;
     }): Promise<{directory: string}>;
-    removeWorktree(input: {
-        projectID: string;
-        directory: string;
-        force: boolean;
-    }): Promise<void>;
 }
 
 /** The vcs domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const vcsApi: VcsApi & ThisType<ApiTransport> = {
     /** Real git diff of the WORKING COPY against HEAD for a directory
      *  (`GET /api/vcs/diff?mode=working`, verified against server v2.0.11):
@@ -49,7 +43,7 @@ export const vcsApi: VcsApi & ThisType<ApiTransport> = {
      *  useSessionActivity.ts DIFF_WARMUP_RETRY_MS).
      *  `context` defaults to 3 lines like the session endpoint (omitting it
      *  serves full-file patches). */
-    vcsDiff(
+    workspaceDiff(
         directory: string | null,
         opts?: {context?: number},
     ): Promise<WorkspaceDiffEntry[]> {
@@ -70,11 +64,11 @@ export const vcsApi: VcsApi & ThisType<ApiTransport> = {
      *  from the first prompt after the session was last idle until its
      *  next idle marker, so prompts steered in while busy belong to the
      *  SAME turn (their run footers all see the whole turn's totals).
-     *  Same FileDiff.Info shape as {@link vcsDiff}. Fails on snapshot-less
+     *  Same FileDiff.Info shape as {@link workspaceDiff}. Fails on snapshot-less
      *  sessions (project without git, or `snapshot: false` in config) —
      *  callers read that as "no summary". `context=3` keeps the payload
      *  small; omitting it serves full-file patches. */
-    sessionTurnDiff(
+    turnDiff(
         sessionId: string,
         from: string,
         opts?: {context?: number},
@@ -102,30 +96,24 @@ export const vcsApi: VcsApi & ThisType<ApiTransport> = {
     //     branch's tip commit (not the branch ref — commits inside won't
     //     advance any branch);
     //   - `branch` must be an EXISTING rev ("无效引用" 400 otherwise);
-    //     there is no create-branch flag;
-    //   - remove refuses a worktree with modifications/untracked files
-    //     unless `force` — but a detached COMMIT doesn't dirty the tree,
-    //     so force:false does NOT protect those from deletion.
+    //     there is no create-branch flag.
+    //
+    // (The server also serves GET/DELETE /api/worktree — list and remove.
+    // Neither was ever called by this app, so neither is wrapped: add them
+    // here if a feature needs them. Removal is deliberately not automatic —
+    // see worktreeSessions.ts.)
 
     /** Branch name list of a directory (`GET /api/vcs/branch`, verified
      *  against server v2.0.11). RAW entries interleaved: local branches,
      *  bare remote names ("origin") and remote refs ("origin/master") —
      *  shape with gitInfo.shapeBranchList. There is NO current-branch
      *  marker on this endpoint (read `.git/HEAD` via {@link readTextFile}
-     *  for that). Shares the v2.0.11 warmup race with {@link vcsDiff}:
+     *  for that). Shares the v2.0.11 warmup race with {@link workspaceDiff}:
      *  the FIRST call per location can return [] while the VCS backend
      *  initializes — re-check an empty first answer once (callers own the
      *  retry policy, DIFF_WARMUP_RETRY_MS style). */
     listBranches(directory: string | null): Promise<string[]> {
         return this.request<string[]>(`/api/vcs/branch${this.locationQuery(directory)}`);
-    },
-
-    /** Worktree entries of a project (`GET /api/worktree?projectID=`),
-     *  the project's MAIN worktree (the repo itself) included. */
-    listWorktrees(projectID: string): Promise<{directory: string; strategy?: string}[]> {
-        return this.request<{directory: string; strategy?: string}[]>(
-            `/api/worktree?projectID=${encodeURIComponent(projectID)}`,
-        );
     },
 
     /** Create a linked worktree (`POST /api/worktree`, server v2.0.11):
@@ -139,20 +127,6 @@ export const vcsApi: VcsApi & ThisType<ApiTransport> = {
     }): Promise<{directory: string}> {
         return this.request<{directory: string}>("/api/worktree", {
             method: "POST",
-            body: JSON.stringify(input),
-        });
-    },
-
-    /** Remove a linked worktree (DELETE /api/worktree). `force:false` is
-     *  refused (400) while the worktree has modifications or untracked
-     *  files — see the caveat above on detached commits. */
-    removeWorktree(input: {
-        projectID: string;
-        directory: string;
-        force: boolean;
-    }): Promise<void> {
-        return this.request<void>("/api/worktree", {
-            method: "DELETE",
             body: JSON.stringify(input),
         });
     }

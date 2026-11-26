@@ -2,7 +2,7 @@ import type {
     ComposerAttachment,
     ComposerFileRef,
     PendingCommand,
-} from "../opencode/types.ts";
+} from "../backend/types.ts";
 import {useComposerSelection} from "./composer/selectionContext.tsx";
 import {usePhoneLayout} from "../hooks/useLayoutMode.ts";
 import ChatPlaceholder from "./ChatPlaceholder.tsx";

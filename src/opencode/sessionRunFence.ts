@@ -1,5 +1,5 @@
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {markSweepCancels} from "./promptQueue.ts";
 import {clearSessionStopping, isSessionStopping, markSessionStopping} from "./sessionStopping.ts";
 
@@ -23,7 +23,7 @@ export function stopInFlight(sid: string, what: string): boolean {
     return true;
 }
 
-export async function interruptSessionRun(api: OpencodeApi, sessionId: string): Promise<void> {
+export async function interruptSessionRun(api: Backend, sessionId: string): Promise<void> {
     const wasStopping = isSessionStopping(sessionId);
     // The stopping marker goes up the MOMENT the button is pressed:
     // the server takes a moment to actually unwind the run, and the

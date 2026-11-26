@@ -3,7 +3,7 @@ import {getVersion} from "@tauri-apps/api/app";
 import {error as logError} from "@tauri-apps/plugin-log";
 import Icon from "../../assets/icon.svg";
 import {useI18n} from "../../hooks/i18n.tsx";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {openExternalUrl} from "../../lib/openExternal.ts";
 import pkg from "../../../package.json";
 import fetchOpencodeSrc from "../../../scripts/fetch-opencode.mjs?raw";
@@ -36,7 +36,7 @@ export default function AboutSettings() {
     const t = useI18n();
     // Live connection state — the OpenCode row shows the state next to
     // its label and the SERVER-REPORTED version (fetched via GET /api/info
-    // after connecting; see useOpencode's settleServerVersion) on the
+    // after connecting; see useOpenCode's settleServerVersion) on the
     // right, instead of the spawn-side handshake guess.
     const {status} = useConnection();
     // getVersion() reads the bundled app's version (tauri.conf.json) —

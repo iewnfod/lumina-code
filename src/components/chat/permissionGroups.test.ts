@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {groupPermissionRequests, groupReplyPlan} from "./permissionGroups.ts";
-import type {PermissionRequest} from "../../opencode/types.ts";
+import type {PermissionRequest} from "../../backend/types.ts";
 
 function ask(id: string, action: string, resources: string[]): PermissionRequest {
     return {id, sessionID: "ses_1", action, resources};

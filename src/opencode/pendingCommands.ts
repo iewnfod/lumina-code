@@ -1,4 +1,4 @@
-import type {PendingCommand} from "./types.ts";
+import type {PendingCommand} from "../backend/types.ts";
 
 // --- Pending slash-command submissions -------------------------------------
 //

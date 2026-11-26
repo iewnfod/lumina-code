@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {blockify, type TranscriptBlock} from "./transcript.ts";
-import type {ChatAssistantMessage, ChatUserMessage} from "../../opencode/types.ts";
+import type {ChatAssistantMessage, ChatUserMessage} from "../../backend/types.ts";
 
 function user(id: string): ChatUserMessage {
     return {id, type: "user", text: "hi"};

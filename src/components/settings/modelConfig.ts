@@ -1,4 +1,5 @@
-import type {IntegrationInfo, OpencodeModel} from "../../opencode/types.ts";
+import type {ModelInfo} from "../../backend/types.ts";
+import type {IntegrationInfo} from "../../backend/opencode/index.ts";
 import {globalConfigTarget, type GlobalConfigTarget} from "../../opencode/configFiles.ts";
 
 /**
@@ -216,7 +217,7 @@ export function freshConfigWithProvider(def: CustomProviderDef): string {
  *  wins), sorted by display name — the same hygiene rules
  *  useModelCatalog applies to the whole catalog. The server only lists
  *  models for ACTIVE providers, so an unconnected integration yields []. */
-export function providerModels(models: OpencodeModel[], providerID: string): OpencodeModel[] {
+export function providerModels(models: ModelInfo[], providerID: string): ModelInfo[] {
     const usable = models.filter(
         (m) => m.providerID === providerID && m.enabled !== false && m.status !== "deprecated",
     );

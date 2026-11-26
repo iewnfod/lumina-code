@@ -2,7 +2,7 @@ import {memo} from "react";
 import {ShieldAlert} from "lucide-react";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
-import type {PermissionDecision, PermissionRequest} from "../../opencode/types.ts";
+import type {PermissionDecision, PermissionRequest} from "../../backend/types.ts";
 import {Card, CardButton, MONO_STYLE} from "./RequestCardChrome.tsx";
 
 /** Human phrase per permission action (observed set on server v2.0.11);

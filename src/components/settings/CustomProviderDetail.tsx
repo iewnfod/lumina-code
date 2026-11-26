@@ -11,7 +11,7 @@ import {
     useDisabledModels,
     useDisabledProviders,
 } from "../../hooks/useDisabledModels.ts";
-import type {OpencodeModel} from "../../opencode/types.ts";
+import type {ModelInfo} from "../../backend/types.ts";
 import Button from "../ui/Button.tsx";
 import IconButton from "../ui/IconButton.tsx";
 import Hint from "../ui/Hint.tsx";
@@ -19,7 +19,7 @@ import PopoverMenu, {MenuItem} from "../ui/PopoverMenu.tsx";
 import {API_FORMATS, DEFAULT_MODEL_OUTPUT, apiFormatId, formatContextLimit, parseLimitInput, providerModels} from "./modelConfig.ts";
 import {Field, ModelBadge, ProviderAvatar, TextAction, useModelsList} from "./modelSettingsChrome.tsx";
 import type {CustomProviderDef, CustomProviderModelDef} from "./modelConfig.ts";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
+import type {Backend} from "../../backend/backend.ts";
 import TextInput from "./TextInput.tsx";
 import Switch from "./Switch.tsx";
 
@@ -45,7 +45,7 @@ export default function CustomProviderDetail({
     /** The config's current def, or the blank draft for a new provider. */
     def: CustomProviderDef;
     isNew: boolean;
-    api: OpencodeApi | null;
+    api: Backend | null;
     busy: boolean;
     /** Leave a blank draft without saving. */
     onCancelNew: () => void;
@@ -451,7 +451,7 @@ function CustomModelRow({
     modelVision?: boolean;
     /** The server's entry for this model, when it has loaded the config
      * — the badges' data source (null = none/no badges). */
-    serverModel: OpencodeModel | null;
+    serverModel: ModelInfo | null;
     /** Freezes the picker-visibility switch while the provider-level
      * disable owns the whole list (edits keep working underneath). */
     locked: boolean;

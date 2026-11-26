@@ -19,9 +19,9 @@
 //   pnpm fetch:opencode <triple>…  # explicit Rust target triples
 //
 // OPENCODE_VERSION is the single source of truth for the bundled server.
-// Keep it in sync with EXPECTED_OPENCODE_VERSION in src-tauri/src/opencode.rs
-// (which enforces the pin at startup) and with the pinned @opencode-ai/sdk
-// dependency in package.json.
+// Keep it in sync with EXPECTED_OPENCODE_VERSION in
+// src-tauri/src/opencode/mod.rs (which enforces the pin at startup) — the
+// only other place the pin lives.
 const OPENCODE_VERSION = "2.0.11";
 
 import { createHash } from "node:crypto";

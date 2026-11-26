@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {fieldVisible, normalize} from "./formLogic.ts";
-import type {FormField} from "../../opencode/types.ts";
+import type {FormField} from "../../backend/types.ts";
 
 const stringField: FormField = {key: "q", type: "string"};
 const multiField: FormField = {key: "m", type: "multiselect", options: [{value: "a", label: "A"}]};

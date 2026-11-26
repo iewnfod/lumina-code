@@ -1,5 +1,5 @@
 import {error as logError, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
 import {recordPendingCommand} from "./pendingCommands.ts";
 import {
     adoptQueuedRow,
@@ -25,7 +25,7 @@ import type {
     PendingCommand,
     SessionInboxItem,
     UserMessageFile,
-} from "./types.ts";
+} from "../backend/types.ts";
 
 /**
  * The QUEUE action set — the server-native queued prompt's client half
@@ -53,7 +53,7 @@ import type {
  *  artefact). A dead POST falls back to the transcript's failed
  *  bubble (appendFailedPrompt — retryable, same as send()). */
 export async function postQueuedRow(
-    api: OpencodeApi,
+    api: Backend,
     sid: string,
     text: string,
     files: UserMessageFile[],
@@ -102,7 +102,7 @@ export async function postQueuedRow(
  *  parameter — queuing a command is typing out its full text); the
  *  compact form rides the row via the pending-command stamp. */
 export async function sendQueued(
-    api: OpencodeApi,
+    api: Backend,
     sid: string,
     text: string,
     files?: ComposerAttachment[],
@@ -113,7 +113,7 @@ export async function sendQueued(
 }
 
 /** Retry a `failed` queue row (drop it, re-POST the same content). */
-export async function retryQueued(api: OpencodeApi, sid: string, id: string): Promise<void> {
+export async function retryQueued(api: Backend, sid: string, id: string): Promise<void> {
     const row = getQueuedPrompts(sid).find((r) => r.id === id);
     if (!row || row.status !== "failed") return;
     dropQueuedRow(sid, row.id);
@@ -124,7 +124,7 @@ export async function retryQueued(api: OpencodeApi, sid: string, id: string): Pr
  *  rows that reached the server). A failed cancel RESTORES the row —
  *  leaving it deleted client-side while the server still holds it
  *  would resurrect the prompt at the next drain. */
-export async function removeQueued(api: OpencodeApi | null, sid: string, id: string): Promise<void> {
+export async function removeQueued(api: Backend | null, sid: string, id: string): Promise<void> {
     const row = getQueuedPrompts(sid).find((r) => r.id === id);
     if (!row) return;
     dropQueuedRow(sid, id);
@@ -141,7 +141,7 @@ export async function removeQueued(api: OpencodeApi | null, sid: string, id: str
  *  the interrupted run settles): expedited rows first, then the rest —
  *  the first POST executes immediately (idle drain), the others park
  *  in the fresh run and chain on its end. */
-export async function deliverQueuedRows(api: OpencodeApi, sid: string, rows: readonly QueuedPrompt[]): Promise<void> {
+export async function deliverQueuedRows(api: Backend, sid: string, rows: readonly QueuedPrompt[]): Promise<void> {
     for (const [i, row] of rows.entries()) {
         // First row: plain deliver POST (the session is confirmed idle
         // here — the run starts at once and the message enters the
@@ -159,7 +159,7 @@ export async function deliverQueuedRows(api: OpencodeApi, sid: string, rows: rea
  *  upstream so the bodies stay small). Safe only while the run holds
  *  (queue rows are drain-visible at run END); on idle the first
  *  re-POST executes immediately, which is just the queue flushing. */
-export async function rewriteQueuedOrder(api: OpencodeApi, sid: string, dragId: string, beforeId: string | null): Promise<void> {
+export async function rewriteQueuedOrder(api: Backend, sid: string, dragId: string, beforeId: string | null): Promise<void> {
     const queuedRows = getQueuedPrompts(sid).filter((r) => r.status === "queued");
     const next = planQueueRewrite(queuedRows, dragId, beforeId);
     if (!next) return;

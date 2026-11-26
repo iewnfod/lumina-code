@@ -80,7 +80,7 @@ declare global {
 /**
  * Whether this is the MOBILE app (the second vite entry): the desktop
  * UI tree running against a REMOTE opencode via the server's frp
- * direct route — see opencode/useOpencode.ts's remote branch. Decided
+ * direct route — see backend/opencode/useOpenCode.ts's remote branch. Decided
  * by a window flag the mobile entry plants before any module evaluates
  * (kv.ts loads before the app bundle by construction).
  */

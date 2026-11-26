@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {applyPatchSections, diffCounts, diffLines, fragmentHunks, patchHunks, patchLines, toolDiffFor, toolHunksFor, toolPatchFiles} from "./toolDiff.ts";
-import type {AssistantToolPart} from "../../opencode/types.ts";
+import type {AssistantToolPart} from "../../backend/types.ts";
 
 /**
  * Pure-logic tests for the tool diff model: the LCS line diff (context

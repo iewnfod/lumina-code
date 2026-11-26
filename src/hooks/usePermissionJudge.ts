@@ -1,9 +1,10 @@
 import {useEffect, useRef, useSyncExternalStore} from "react";
 import {info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeSession, PermissionRequest} from "../opencode/types.ts";
-import type {OpencodeApi} from "../opencode/api/index.ts";
-import type {OpencodeEventHandler} from "../opencode/useOpencode.ts";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import type {AgentSession, PermissionRequest} from "../backend/types.ts";
+import type {Backend} from "../backend/backend.ts";
+import {asOpenCode} from "../backend/opencode/index.ts";
+import type {BackendEventHandler} from "../backend/events.ts";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {readGlobalConfig} from "../opencode/configFiles.ts";
 import {
     LUMINA_JUDGE_AGENT_ID,
@@ -91,7 +92,7 @@ export function useJudgeAudit(): readonly JudgeAuditEntry[] {
  *  Subscribed BEFORE the prompt POST so a fast model cannot slip an
  *  event between the send and the listener. */
 function waitForRunEnd(
-    subscribe: (handler: OpencodeEventHandler) => () => void,
+    subscribe: (handler: BackendEventHandler) => () => void,
     sessionID: string,
     timeoutMs: number,
 ): Promise<"ended" | "timeout"> {
@@ -125,7 +126,7 @@ function waitForRunEnd(
 const MODE_TTL_MS = 30_000;
 const modeCache = new Map<string, {mode: PermissionModeId; at: number}>();
 
-async function resolveMode(api: OpencodeApi, directory: string, now: number): Promise<PermissionModeId | null> {
+async function resolveMode(api: Backend, directory: string, now: number): Promise<PermissionModeId | null> {
     const hit = modeCache.get(directory);
     if (hit && hit.at > now - MODE_TTL_MS) return hit.mode;
     const state = await readProjectPermissions(api, directory);
@@ -134,13 +135,13 @@ async function resolveMode(api: OpencodeApi, directory: string, now: number): Pr
     return state.mode;
 }
 
-export function usePermissionJudge(sessions: readonly OpencodeSession[]): void {
+export function usePermissionJudge(sessions: readonly AgentSession[]): void {
     const {api, subscribe} = useConnection();
-    const apiRef = useRef<OpencodeApi | null>(null);
+    const apiRef = useRef<Backend | null>(null);
     apiRef.current = api;
     const subscribeRef = useRef(subscribe);
     subscribeRef.current = subscribe;
-    const sessionsRef = useRef<readonly OpencodeSession[]>(sessions);
+    const sessionsRef = useRef<readonly AgentSession[]>(sessions);
     sessionsRef.current = sessions;
     /** The configured judge model (compact "providerID/modelID" parsed);
      *  null = off. Refreshed on connect + every config.updated. */
@@ -151,10 +152,14 @@ export function usePermissionJudge(sessions: readonly OpencodeSession[]): void {
     // whenever ANY config write lands (ours saves the plugin entry; a
     // hand edit works too — the server hot-reloads either way).
     useEffect(() => {
-        if (!api) return;
+        // The judge model is a Lumina setting stored in OpenCode's own
+        // config document (the lumina-tools plugin entry) — a backend that is
+        // not OpenCode has nowhere to read it from, so the judge stays off.
+        const oc = asOpenCode(api);
+        if (!oc) return;
         let cancelled = false;
         const load = () => {
-            readGlobalConfig(api).then((cfg) => {
+            readGlobalConfig(oc).then((cfg) => {
                 if (cancelled) return;
                 if (!cfg) {
                     modelRef.current = null;

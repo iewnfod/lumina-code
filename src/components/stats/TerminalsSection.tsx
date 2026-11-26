@@ -5,7 +5,7 @@ import {useI18n} from "../../hooks/i18n.tsx";
 import {useColors} from "../../hooks/colors.tsx";
 import {useFollowBottom} from "../../hooks/useFollowBottom.ts";
 import {useScrollEdges, fadeClasses} from "../../hooks/useScrollEdges.ts";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import type {SessionShellRef} from "../../opencode/sessionActivity.ts";
 import IconButton from "../ui/IconButton.tsx";
 import {MONO_STYLE} from "../chat/RequestCardChrome.tsx";

@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import type {ReactNode} from "react";
 import {useI18n} from "../hooks/i18n.tsx";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {ensureSessionSeeded, useSessionSeeded} from "../opencode/useSessionMessages.ts";
 import {liveSurfaceKey, nextSurfacePhase, type SurfacePhase} from "../lib/surfacePhases.ts";
 import {matchesAnimationEvent} from "../lib/exitGate.ts";

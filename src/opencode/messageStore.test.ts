@@ -1,13 +1,13 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {appendUserMessage, applyEvent, applyOlderPage, applySeedPage, backfillSubagentLink, dropFromBoundary, needsSubagentBackfill} from "./messageStore.ts";
-import {MESSAGES_PAGE_SIZE, type MessagesPage} from "./types.ts";
+import {MESSAGES_PAGE_SIZE, type MessagesPage} from "../backend/types.ts";
 import {recordPendingCommand, takePendingCommand} from "./pendingCommands.ts";
-import type {OpencodeEvent} from "./eventStream.ts";
-import type {ChatAssistantMessage, ChatMessage, ChatUserMessage} from "./types.ts";
-import {isUserMessage} from "./types.ts";
-import type {AssistantToolPart} from "./types.ts";
-import type {OpencodeSession} from "./types.ts";
+import type {BackendEvent} from "../backend/events.ts";
+import type {ChatAssistantMessage, ChatMessage, ChatUserMessage} from "../backend/types.ts";
+import {isUserMessage} from "../backend/types.ts";
+import type {AssistantToolPart} from "../backend/types.ts";
+import type {AgentSession} from "../backend/types.ts";
 import {collectSessionSubagents} from "./sessionActivity.ts";
 
 /**
@@ -22,20 +22,21 @@ import {collectSessionSubagents} from "./sessionActivity.ts";
 const SID = "ses_test";
 const MID = "msg_asst_1";
 
-function ev(type: string, data: Record<string, unknown>): OpencodeEvent {
-    return {type, data: {sessionID: SID, ...data}};
+function ev(type: string, data: Record<string, unknown>): BackendEvent {
+    // Cast on purpose: the helper builds deliberately partial frames.
+    return {type, data: {sessionID: SID, ...data}} as BackendEvent;
 }
 
-function stepStarted(): OpencodeEvent {
+function stepStarted(): BackendEvent {
     return ev("session.step.started", {assistantMessageID: MID, agent: "build", model: {id: "m"}});
 }
-function reasoningStarted(ordinal = 0): OpencodeEvent {
+function reasoningStarted(ordinal = 0): BackendEvent {
     return ev("session.reasoning.started", {assistantMessageID: MID, ordinal});
 }
-function reasoningDelta(delta: string, ordinal = 0): OpencodeEvent {
+function reasoningDelta(delta: string, ordinal = 0): BackendEvent {
     return ev("session.reasoning.delta", {assistantMessageID: MID, ordinal, delta});
 }
-function reasoningEnded(text: string, ordinal = 0): OpencodeEvent {
+function reasoningEnded(text: string, ordinal = 0): BackendEvent {
     return ev("session.reasoning.ended", {assistantMessageID: MID, ordinal, text});
 }
 
@@ -308,7 +309,7 @@ function unlinkedSubagentList(): ChatMessage[] {
     return list;
 }
 
-function childSession(over: Partial<OpencodeSession>): OpencodeSession {
+function childSession(over: Partial<AgentSession>): AgentSession {
     return {id: "ses_child_new", projectID: "p", time: {created: 1200, updated: 1200}, ...over};
 }
 
@@ -555,7 +556,7 @@ test("text parts stream and settle alongside reasoning", () => {
 // --- Slash-command stamping (compact `/name args` over the expanded
 //     template the server stores) ---
 
-function enqueue(text: string, inboxID = "msg_user_cmd"): OpencodeEvent {
+function enqueue(text: string, inboxID = "msg_user_cmd"): BackendEvent {
     return ev("session.inbox.enqueued", {inboxID, item: {type: "user", payload: {text}}});
 }
 

@@ -5,13 +5,13 @@ import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/p
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {useCopy} from "../../hooks/useCopy.ts";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
+import type {ModelInfo} from "../../backend/types.ts";
 import type {
     IntegrationInfo,
     IntegrationKeyMethod,
     IntegrationOAuthMethod,
-    OpencodeModel,
-} from "../../opencode/types.ts";
+    OpenCodeBackend,
+} from "../../backend/opencode/index.ts";
 import {
     disabledModelKey,
     disableProvider,
@@ -54,7 +54,7 @@ export default function ProviderDetail({
     integration: IntegrationInfo;
     oauth: OAuthFlow | null;
     busy: boolean;
-    api: OpencodeApi | null;
+    api: OpenCodeBackend | null;
     onActionError: (message: string | null) => void;
     onCancelOAuth: () => void;
     onStartOAuth: (method: IntegrationOAuthMethod) => void;
@@ -518,7 +518,7 @@ export default function ProviderDetail({
  * switch (subscribing to the store so rows stay in sync when the same
  * model is toggled elsewhere). `lockSwitch` freezes the row's switch
  * while the provider-level disable owns the list. */
-function ModelRow({model, first, lockSwitch}: {model: OpencodeModel; first: boolean; lockSwitch: boolean}) {
+function ModelRow({model, first, lockSwitch}: {model: ModelInfo; first: boolean; lockSwitch: boolean}) {
     const colors = useColors();
     const t = useI18n();
     const {copied, copy} = useCopy();

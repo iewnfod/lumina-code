@@ -1,7 +1,7 @@
 import type {CSSProperties} from "react";
 import {useColors} from "../../hooks/colors.tsx";
 import {usePhoneLayout} from "../../hooks/useLayoutMode.ts";
-import type {SessionUsage} from "../../opencode/types.ts";
+import type {SessionUsage} from "../../backend/types.ts";
 import PopoverMenu, {MenuDivider, MenuLabel, MenuRow} from "../ui/PopoverMenu.tsx";
 import Hint from "../ui/Hint.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";

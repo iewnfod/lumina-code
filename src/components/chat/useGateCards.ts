@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useMemo, useSyncExternalStore} from "react";
 import {debug as logDebug, warn as logWarn} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
-import type {FormRequest, PermissionRequest} from "../../opencode/types.ts";
-import type {ChatMessage} from "../../opencode/chatMessages.ts";
+import type {Backend} from "../../backend/backend.ts";
+import type {FormRequest, PermissionRequest} from "../../backend/types.ts";
+import type {ChatMessage} from "../../backend/chatMessages.ts";
 import {
     planApprovalPending,
     workApprovalPending,
@@ -56,7 +56,7 @@ export function useGateCards({
     interrupt,
     snapToBottom,
 }: {
-    api: OpencodeApi | null;
+    api: Backend | null;
     sessionId: string;
     directory: string | null;
     busy: boolean;

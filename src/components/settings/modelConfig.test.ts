@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import type {IntegrationInfo, OpencodeConfigEntry, OpencodeModel} from "../../opencode/types.ts";
+import type {ModelInfo} from "../../backend/types.ts";
+import type {IntegrationInfo, OpencodeConfigEntry} from "../../backend/opencode/index.ts";
 import {
     DEFAULT_MODEL_OUTPUT,
     apiFormatId,
@@ -184,7 +185,7 @@ test("filterIntegrations sorts connected first, stably", () => {
     assert.deepEqual(filterIntegrations(list, "a").map((i) => i.id), ["aaa"]);
 });
 
-function model(providerID: string, modelID: string, extra: Partial<OpencodeModel> = {}): OpencodeModel {
+function model(providerID: string, modelID: string, extra: Partial<ModelInfo> = {}): ModelInfo {
     return {id: `${providerID}/${modelID}`, modelID, providerID, ...extra};
 }
 

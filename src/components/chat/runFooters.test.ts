@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {collectRunFooters} from "./runFooters.ts";
-import type {ChatAssistantMessage, ChatMessage, ChatUserMessage} from "../../opencode/types.ts";
+import type {ChatAssistantMessage, ChatMessage, ChatUserMessage} from "../../backend/types.ts";
 
 /**
  * Pure-logic tests for the end-of-run footer collection: what counts as

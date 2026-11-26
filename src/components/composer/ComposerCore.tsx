@@ -23,15 +23,15 @@ import {
     mergeRegister,
     type EditorState,
 } from "lexical";
-import {useConnection} from "../../opencode/connectionContext.tsx";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
 import {isMacOS, isMobileApp} from "../../lib/platform.ts";
 import {clearDraft, saveDraftEditorState} from "./composerDrafts.ts";
 import type {
     ComposerFileRef,
-    OpencodeCommand,
+    CommandInfo,
     PendingCommand,
-} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
 import {useI18n} from "../../hooks/i18n.tsx";
 import InputSuggestions, {type SuggestionItem} from "./InputSuggestions.tsx";
 import {$createFileMentionNode, $isFileMentionNode} from "./FileMentionNode.tsx";
@@ -93,7 +93,7 @@ export default function ComposerCore({
     /** Draft-store key (see ChatInput) — the editor half of the draft. */
     draftKey: string;
     directory: string | null;
-    commands: OpencodeCommand[];
+    commands: CommandInfo[];
     placeholder: string;
     addFiles: (files: File[]) => Promise<void>;
     /** Submit the serialized buffer. May resolve `false` to KEEP the

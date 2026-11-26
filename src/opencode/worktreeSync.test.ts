@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import type {OpencodeApi} from "./api/index.ts";
+import type {ShellRunner} from "../backend/backend.ts";
 import {
     WORKTREE_SYNC_COMMIT_MESSAGE,
     driftNeedsSync,
@@ -67,11 +67,11 @@ interface Scripted {
 function fakeApi(script: Record<string, Scripted[]>) {
     const seen: string[] = [];
     const calls = new Map<string, number>();
-    const fake = {
+    const fake: ShellRunner = {
         spawnShell: async (command: string) => {
             calls.set(command, (calls.get(command) ?? 0) + 1);
             seen.push(command);
-            return {id: String(seen.length), status: "running", command, cwd: ""};
+            return {id: String(seen.length), status: "running", command, cwd: "", shell: "", file: ""};
         },
         awaitShell: async (id: string) => {
             const command = seen[Number(id) - 1];
@@ -81,7 +81,7 @@ function fakeApi(script: Record<string, Scripted[]>) {
             return {exit: r.exit, output: r.output};
         },
     };
-    return {api: fake as unknown as OpencodeApi, seen};
+    return {api: fake, seen};
 }
 
 const BR = shellQuote("refs/heads/feat");

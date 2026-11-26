@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import type {OpencodeEvent} from "./eventStream.ts";
+import type {BackendEvent} from "../backend/events.ts";
 import {
     appendQueuedRow,
     applyQueueBusEvent,
@@ -17,7 +17,7 @@ import {
     takeExpeditedBatch,
     type QueuedPrompt,
 } from "./promptQueue.ts";
-import type {SessionInboxItem} from "./types.ts";
+import type {SessionInboxItem} from "../backend/types.ts";
 
 function row(overrides: Partial<QueuedPrompt> & {id: string}): QueuedPrompt {
     return {
@@ -39,8 +39,8 @@ function inboxRow(overrides: Partial<SessionInboxItem> & {id: string}): SessionI
     };
 }
 
-function ev(type: string, data: unknown): OpencodeEvent {
-    return {type, data} as OpencodeEvent;
+function ev(type: string, data: unknown): BackendEvent {
+    return {type, data} as BackendEvent;
 }
 
 // --- inboxRowToQueued / wire mappers ----------------------------------------

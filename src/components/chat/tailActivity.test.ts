@@ -12,7 +12,7 @@ import type {
     ChatAssistantMessage,
     ChatMessage,
     ChatUserMessage,
-} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
 
 function user(id: string): ChatUserMessage {
     return {id, type: "user", text: "hi"};

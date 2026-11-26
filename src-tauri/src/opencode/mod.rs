@@ -55,7 +55,7 @@ const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const SERVER_USERNAME: &str = "opencode";
 /// OpenCode server version the bundled sidecar is pinned to. Keep in sync
 /// with OPENCODE_VERSION in scripts/fetch-opencode.mjs (which downloads the
-/// binary) and the exact-pinned @opencode-ai/sdk in package.json.
+/// binary) - the only other place the pin lives.
 const EXPECTED_OPENCODE_VERSION: &str = "2.0.11";
 
 /// Connection info returned to the frontend once the server is ready.

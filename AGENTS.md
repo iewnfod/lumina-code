@@ -129,17 +129,21 @@ Release notes are written by hand (see `docs/RELEASE_PROMPT.md`), then the
 release publish fills in the assets. Asset names derive from productName
 "Lumina Code" → `Lumina.Code_<ver>_amd64.deb`, `Lumina.Code-<ver>-1.x86_64.rpm`.
 
-### The OpenCode version pin (three-way sync)
+### The OpenCode version pin (two-way sync)
 
-The bundled server version is pinned in **three places that must move
+The bundled server version is pinned in **two places that must move
 together**:
 
 1. `OPENCODE_VERSION` in `scripts/fetch-opencode.mjs` (downloads the binary),
-2. `EXPECTED_OPENCODE_VERSION` in `src-tauri/src/opencode.rs` (enforced at
-   startup against the sidecar),
-3. the exact-pinned `@opencode-ai/sdk` in `package.json` (types-only).
+2. `EXPECTED_OPENCODE_VERSION` in `src-tauri/src/opencode/mod.rs` (enforced
+   at startup against the sidecar).
 
-Bumping one without the others breaks the build or the startup check.
+Bumping one without the other breaks the startup check.
+
+There is no third leg: `@opencode-ai/sdk` is not a dependency. Nothing
+imported it (§4 rule 10 — its generated shapes drifted), the frontend's types
+are the backend contract's own (`src/backend/types.ts`), and the boundary
+guard's rule R6 keeps the package out of `src/`.
 
 ---
 
@@ -151,11 +155,11 @@ Bumping one without the others breaks the build or the startup check.
 src/
 ├── App.tsx                # Layout shell only: chrome (glass frame, sidebar,
 │                          #   title bar) + OpenCode wiring via hooks
-│                          #   (useOpencode, useSessionFlow) and the
+│                          #   (useOpenCode, useSessionFlow) and the
 │                          #   session ↔ welcome ↔ settings surface swap
 │                          #   (SessionSurface, also defined here). Split in two since the
 │                          #   context refactor: InnerApp is the
-│                          #   connection/theme shell (useOpencode + palette
+│                          #   connection/theme shell (useOpenCode + palette
 │                          #   + the three providers below), AppBody
 │                          #   consumes the contexts and hosts the flow +
 │                          #   chrome. SESSION SURFACE CHOREOGRAPHY: the swap
@@ -270,6 +274,39 @@ src/
 │                          #   only — ≥3 trailing steps ran tools with no
 │                          #   file edits (daily sessions legitimately
 │                          #   read a lot); pure halves node-tested.
+│                          #   DOCUMENT-TOOL GUIDANCE (2026-11, the
+│                          #   read-PDF misread story, live-diagnosed):
+│                          #   the builtin read returns PDFs/images as
+│                          #   binary ATTACHMENTS, and the SERVER's send
+│                          #   layer swaps unsupported ones (per the
+│                          #   catalog's capabilities.input — glm-5.3 is
+│                          #   text-only) for "ERROR: Cannot read … this
+│                          #   model does not support pdf input" IN THE
+│                          #   PROVIDER REQUEST ONLY (transcript storage
+│                          #   keeps the file part intact), so text-only
+│                          #   models learn of the failure only after
+│                          #   trying — the diagnosed incident then
+│                          #   wandered into shell extraction. Two
+│                          #   halves: DOCUMENT_TOOL_HINT, a STATIC
+│                          #   capability-neutral block pushed to every
+│                          #   primary agent (teaches the ERROR's meaning:
+│                          #   documents → read_document, images → vision;
+│                          #   never forbids read — multimodal models keep
+│                          #   the native-attachment fidelity edge), and
+│                          #   documentReadCorrection, a transcript
+│                          #   detector over the SAME single context read
+│                          #   (the hook now fetches ctx.session.context
+│                          #   ONCE per model call, shared by the guide +
+│                          #   stall + correction consumers — previously
+│                          #   two independent full pulls) firing while a
+│                          #   completed read on a .pdf/.docx/.pptx/.doc/
+│                          #   .ppt path left a file part with NO
+│                          #   read_document attempt on the same basename
+│                          #   afterwards (any outcome — an erred
+│                          #   read_document still proves the model found
+│                          #   the tool); applies to ALL primary agents
+│                          #   including plan (read-only reads documents
+│                          #   too); pure halves node-tested.
 │                          #   ALSO search_tools (always-on native): the
 │                          #   discovery window onto tools a mode HIDES
 │                          #   (the daily agent's deny rules) — a static
@@ -560,118 +597,227 @@ src/
 │                          #   devDps: docx, pptxgenjs, pdfjs-dist,
 │                          #   esbuild (MIT/Apache-2.0).
 │
-├── opencode/              # THE domain layer — everything talking to the server
-│   ├── api/               # THE opencode REST client LIBRARY — every server
-│   │                      #   interaction in the app goes through its one
-│   │                      #   entry (api/index.ts's OpencodeApi). Split 2026-11
-│   │                      #   from the former 963-line api.ts by endpoint
-│   │                      #   domain (the design note updated: the surface is
-│   │                      #   pinned in ONE LIBRARY against SDK drift, not one
-│   │                      #   file): transport.ts (ApiTransport — the protected-
-│   │                      #   for-composition fetch plumbing: request/
-│   │                      #   requestRaw/Text/Blob + httpError/locationQuery/
-│   │                      #   requestLocationData + UPLOAD_TIMEOUT_MS) +
-│   │                      #   sessions.ts (lifecycle/prompts/inbox/revert,
-│   │                      #   the endpoint map) + vcs.ts (diffs/branches/
-│   │                      #   worktrees) + shell.ts (incl. awaitShell) +
-│   │                      #   catalog.ts (models/agents/providers/projects/
-│   │                      #   commands/switches) + requests.ts (permissions/
-│   │                      #   forms/saved) + integrations.ts (auth/OAuth/
-│   │                      #   credentials) + config.ts (config/plugins/mcp) +
-│   │                      #   fs.ts (location-confined reads, absolute writes).
-│   │                      #   Each domain exports `export interface XxxApi` +
-│   │                      #   a ThisType<ApiTransport>-bound method object;
-│   │                      #   index.ts merges the interfaces onto the class
-│   │                      #   (declaration merging) and Object.assigns the
-│   │                      #   objects onto the prototype — types and runtime
-│   │                      #   in lockstep, zero inference gymnastics. The
-│   │                      #   domain files import NOTHING outside the library
-│   │                      #   but ../types.ts (type-only) — the library
-│   │                      #   boundary is absolute. OpencodeApi: hand-rolled typed REST client (fetch +
-│   │                      #   basic auth, `{"data": …}` envelope unwrap).
-│   │                      #   UPLOAD_TIMEOUT_MS: requestRaw takes an optional
-│   │                      #   abort deadline (AbortController + timer, no
-│   │                      #   AbortSignal.timeout engine dependency) —
-│   │                      #   sendPrompt and the divert's writeBinaryFile
-│   │                      #   pass 120s: they carry the base64 attachment
-│   │                      #   bodies, the mobile frp route's biggest
-│   │                      #   uploads, and a dropped tunnel would park the
-│   │                      #   fetch forever (reads as an endless send).
-│   │                      #   Hand-rolled on purpose: the SDK's generated
-│   │                      #   client drifts from the installed v2.0.x server
-│   │                      #   (paths & body encoding); the SDK is imported
-│   │                      #   types-only. Server quirks documented inline:
-│   │                      #   messages `limit` caps at 200; session create sends
-│   │                      #   `location.directory` (a flat `directory` is silently
-│   │                      #   ignored) and ACCEPTS `metadata` (curl-verified
-│   │                      #   v2.0.11, echoed + listed — the cross-instance
-│   │                      #   whitelist stamp, see sessionRegistry.CLIENT_SOURCE);
-│   │                      #   `?roots=true` doesn't work (root sessions are
-│   │                      #   filtered client-side); questions are forms on this
-│   │                      #   server generation; GET /api/session/active seeds busy
-│   │                      #   state predating the event stream. Also the session
-│   │                      #   REVERT trio (stage/clear/commit — the
-│   │                      #   edit-last-message primitive, v2.0.11): staging
-│   │                      #   at message M undoes the file changes of the
-│   │                      #   turns after M immediately, committing deletes
-│   │                      #   M AND everything after it, and clearing
-│   │                      #   re-applies the undone files. Plus the binary
-│   │                      #   fs/read (readFileBlob → Blob, same
-│   │                      #   location-confined shape as readTextFile)
-│   │                      #   feeding the attachment-chip image previews.
-│   │                      #   Plus sessionTurnDiff — the per-TURN diff
-│   │                      #   (GET /api/session/{id}/diff?from=<userMsg>,
-│   │                      #   binary-verified v2.0.11) feeding the run
-│   │                      #   footers' edit summaries: snapshot-based, so
-│   │                      #   subagent/bash edits count and the `from`
-│   │                      #   must be a USER message id (a turn spans
-│   │                      #   prompt → next idle; steered prompts join
-│   │                      #   the same turn). Plus the BRANCH/WORKTREE
-│   │                      #   trio feeding the title-bar chip and the
-│   │                      #   branch-bound sessions (all curl-verified
-│   │                      #   v2.0.11): listBranches (GET /api/vcs/branch
-│   │                      #   — markerless list, same warmup-empty-first-
-│   │                      #   call race as vcsDiff) and
-│   │                      #   listWorktrees/createWorktree/removeWorktree
-│   │                      #   (/api/worktree, projectID-addressed; create
-│   │                      #   checks out DETACHED at the branch tip, remove
-│   │                      #   refuses dirty worktrees unless force — see
-│   │                      #   worktreeSessions for why removal is never
-│   │                      #   automatic). Current branch = readTextFile of
-│   │                      #   .git/HEAD + gitInfo.parseGitHead. PLUS the
-│   │                      #   SHELL EXECUTION PRIMITIVE feeding the worktree
-│   │                      #   write-back (worktreeSync.ts): spawnShell
-│   │                      #   (POST /api/shell — single command string via
-│   │                      #   the user's LOGIN SHELL, argv-style args
-│   │                      #   silently ignored, curl-verified) + awaitShell
-│   │                      #   (polls the shell RECORD until exited; the
-│   │                      #   exit code comes from data.exit — echoing $?
-│   │                      #   would be a bashism under fish). PLUS THE
-│   │                      #   SESSION INBOX trio feeding the interrupt
-│   │                      #   sweep AND the queued-prompt mirror
-│   │                      #   (source-verified v2.0.11):
-│   │                      #   listSessionInbox (GET /api/session/{id}/inbox
-│   │                      #   — the PERSISTED pending input table, rows
-│   │                      #   ordered by enqueued_seq; a prompt POSTed
-│   │                      #   mid-run without `delivery` parks there as
-│   │                      #   a steer row until a step boundary promotes
-│   │                      #   it, while delivery:"queue" rows are the
-│   │                      #   SERVER-NATIVE queued prompts — invisible
-│   │                      #   to the running turn, auto-drained as fresh
-│   │                      #   turns when it ends, and readable by every
-│   │                      #   client; see promptQueue.ts) +
-│   │                      #   cancelSessionInbox (DELETE
-│   │                      #   /api/session/{id}/inbox/{inboxID} — no-op
-│   │                      #   on already-delivered rows; emits
-│   │                      #   session.inbox.cancelled) — the server's
-│   │                      #   interrupt endpoint does NOT clear the
-│   │                      #   inbox, so "stop means stop" needs the sweep
-│   │                      #   (useSessionMessages.interrupt). sendPrompt
-│   │                      #   takes an optional delivery:"queue" — the
-│   │                      #   POST RESPONSE IS the inbox row (id +
-│   │                      #   delivery + payload, curl-verified), which
-│   │                      #   is what lets the optimistic queue row
-│   │                      #   adopt the server id without text matching.
+├── backend/              # THE BACKEND CONTRACT (docs/BACKEND_CONTRACT.md) —
+│   │                      #   what the frontend needs from an agent runtime,
+│   │                      #   in the frontend's OWN vocabulary, plus the
+│   │                      #   OpenCode adapter that satisfies it. The whole
+│   │                      #   app depends on `Backend` and nothing else:
+│   │                      #   stores, hooks and components never see a wire
+│   │                      #   type, an endpoint path or a server quirk, so
+│   │                      #   OpenCode is ONE compatible backend and a
+│   │                      #   self-hosted one can be built against the same
+│   │                      #   contract, capability by capability. The
+│   │                      #   document is the prose twin: the per-method
+│   │                      #   inventory, the rules every backend must honor,
+│   │                      #   the quirk register, the milestone roadmap.
+│   ├── types.ts           # The contract's domain types (sessions, models,
+│   │                      #   permission/form requests, shells, diffs, the
+│   │                      #   message page). First observed on OpenCode
+│   │                      #   v2.0.x — per-type comments cite where a shape
+│   │                      #   CAME FROM; field names are deliberately not
+│   │                      #   renamed (a second backend adopts them). Also
+│   │                      #   SessionList / SessionCreateBody / PromptFile +
+│   │                      #   fileRefToPromptFile; re-exports chatMessages.ts.
+│   ├── chatMessages.ts    # The transcript's message VIEW MODEL: Assistant*Part,
+│   │                      #   ChatUserMessage (with the LOCAL-ONLY
+│   │                      #   localKey/sendFailed/command fields of the
+│   │                      #   optimistic UI), the ChatMessage union, the type
+│   │                      #   guards + nextLocalId() (the collision-proofed
+│   │                      #   `local-*` id every optimistic row mints).
+│   ├── events.ts          # THE EVENT VOCABULARY: EventMap (every bus event
+│   │                      #   the frontend consumes + its payload), EVENT_TYPES
+│   │                      #   (its runtime twin, compile-time-checked against
+│   │                      #   the map), isEventType, and BackendEvent — the
+│   │                      #   discriminated union handlers receive, so an
+│   │                      #   `event.type` comparison narrows `event.data`.
+│   ├── backend.ts         # The `Backend` interface: one interface per domain
+│   │                      #   (Info / Session / Usage / Catalog / Attention /
+│   │                      #   Fs / Shell / Diff / Vcs) composed into ONE
+│   │                      #   FLAT handle — call sites read `api.sendPrompt(…)`.
+│   │                      #   No capability flag, no registry: one backend at
+│   │                      #   a time, picked at the composition root. A pure
+│   │                      #   helper takes a `Pick<Backend, …>` slice of what
+│   │                      #   it calls (tests fake exactly that, no cast);
+│   │                      #   ShellRunner is the shared shell slice.
+│   │                      #   BackendStatus + ConnectionErrorReason too.
+│   ├── connectionContext.tsx # THE CONTEXT SPLIT, base layer: ConnectionProvider
+│   │                      #   + useConnection() distribute the connected
+│   │                      #   `Backend` handle (`api`, null while disconnected;
+│   │                      #   every consumer handles that shape), the
+│   │                      #   app-lifetime event bus (`subscribe` — handlers
+│   │                      #   outlive connection instances and credential
+│   │                      #   rotations) and the status to anything needing a
+│   │                      #   raw handle (settings' credential flows, composer
+│   │                      #   file/command lookups, terminal output polling).
+│   ├── boundary.test.ts   # THE BOUNDARY GUARD (node:test, pure file scan):
+│   │                      #   R1 the adapter's transport is private — only
+│   │                      #   backend/opencode/index.ts is importable outside
+│   │                      #   it (App.tsx may also import the connection
+│   │                      #   hook); R2 only the HOST_SPECIFIC allowlist
+│   │                      #   imports that entry, each file with its reason;
+│   │                      #   R3 no stale allowlist entries — the list's
+│   │                      #   length IS the remaining OpenCode coupling, and
+│   │                      #   it only ever shrinks; R4 the contract is a leaf
+│   │                      #   (siblings, react, node builtins only); R5 the
+│   │                      #   Rust spawn commands are named only in the
+│   │                      #   adapter; R6 no @opencode-ai/sdk import.
+│   │                      #   src/plugins/ is not scanned (server-side code).
+│   └── opencode/          # THE OpenCode adapter — the ONLY directory that
+│       │                  #   knows OpenCode's wire. `class OpenCodeBackend
+│       │                  #   … implements Backend` is the compile-time proof
+│       │                  #   that OpenCode is a compatible backend. Its two
+│       │                  #   host-specific domains (integrations, config)
+│       │                  #   are NOT on the contract: reached only through
+│       │                  #   asOpenCode() by the allowlisted files.
+│       ├── index.ts       # The adapter's PUBLIC entry (rule R1): re-exports
+│       │                  #   OpenCodeBackend, asOpenCode() (an instanceof
+│       │                  #   narrowing — null means "this backend cannot do
+│       │                  #   that", each caller's existing degradation) and
+│       │                  #   the wire types. Everything below is private.
+│       ├── events.ts      # toBackendEvent — the event-stream BOUNDARY: one
+│       │                  #   wire frame becomes one contract BackendEvent,
+│       │                  #   or null for every event the frontend does not
+│       │                  #   consume (dropped at the door). A pass-through
+│       │                  #   while OpenCode's vocabulary IS the contract's.
+│       ├── wire.ts        # Wire types with no contract home: config entries,
+│       │                  #   plugin info, MCP server info, the integrations
+│       │                  #   catalog — the host-specific surface's shapes.
+│       ├── useOpenCode.ts # The OpenCode CONNECTION lifecycle (the former
+│       │                  #   opencode/useOpencode.ts). DESKTOP: invoke
+│       │                  #   ("opencode_start") → OpenCodeBackend + the SSE
+│       │                  #   stream; the server lifecycle is Rust-owned (the
+│       │                  #   effect cleanup never stops it, so StrictMode
+│       │                  #   cannot tear it down; "opencode-status" surfaces
+│       │                  #   async exits). MOBILE: the frp route's remote
+│       │                  #   branch, unchanged — liveness-first connect
+│       │                  #   (ping()), the 30s credential watch. Owns THE
+│       │                  #   EVENT BOUNDARY: every wire frame goes through
+│       │                  #   toBackendEvent() before the app-lifetime
+│       │                  #   handler set sees it.
+│       ├── eventStream.ts # SSE transport: the raw OpencodeEvent envelope +
+│       │                  #   streamServerEvents (fetch-based; the
+│       │                  #   Authorization header rules out native
+│       │                  #   EventSource) with backoff reconnect; onOpen
+│       │                  #   after every successful (re)connection).
+│       └── api/           # THE opencode REST client — OpenCodeBackend's
+│       │                  #   transport, private to the adapter (rule R1).
+│       │                  #   Split 2026-11
+│       │                  #   from the former 963-line api.ts by endpoint
+│       │                  #   domain (the design note updated: the surface is
+│       │                  #   pinned in ONE LIBRARY against SDK drift, not one
+│       │                  #   file): transport.ts (ApiTransport — the protected-
+│       │                  #   for-composition fetch plumbing: request/
+│       │                  #   requestRaw/Text/Blob + httpError/locationQuery/
+│       │                  #   requestLocationData + UPLOAD_TIMEOUT_MS) +
+│       │                  #   sessions.ts (lifecycle/prompts/inbox/revert,
+│       │                  #   the endpoint map) + vcs.ts (diffs/branches/
+│       │                  #   worktrees) + shell.ts (incl. awaitShell) +
+│       │                  #   catalog.ts (models/agents/providers/projects/
+│       │                  #   commands/switches) + requests.ts (permissions/
+│       │                  #   forms/saved) + integrations.ts (auth/OAuth/
+│       │                  #   credentials) + config.ts (config/plugins/mcp) +
+│       │                  #   fs.ts (location-confined reads, absolute writes).
+│       │                  #   Each domain exports `export interface XxxApi` +
+│       │                  #   a ThisType<ApiTransport>-bound method object;
+│       │                  #   index.ts merges the interfaces onto the class
+│       │                  #   (declaration merging) and Object.assigns the
+│       │                  #   objects onto the prototype — types and runtime
+│       │                  #   in lockstep, zero inference gymnastics. The
+│       │                  #   domain files import NOTHING outside the library
+│       │                  #   but the contract (types.ts + backend.ts, type-only) — the
+│       │                  #   library boundary is absolute. OpenCodeBackend: hand-rolled typed
+│       │                  #   REST client (fetch + basic auth, `{"data": …}` envelope unwrap).
+│       │                  #   UPLOAD_TIMEOUT_MS: requestRaw takes an optional
+│       │                  #   abort deadline (AbortController + timer, no
+│       │                  #   AbortSignal.timeout engine dependency) —
+│       │                  #   sendPrompt and the divert's writeBinaryFile
+│       │                  #   pass 120s: they carry the base64 attachment
+│       │                  #   bodies, the mobile frp route's biggest
+│       │                  #   uploads, and a dropped tunnel would park the
+│       │                  #   fetch forever (reads as an endless send).
+│       │                  #   Hand-rolled on purpose: the SDK's generated
+│       │                  #   client drifts from the installed v2.0.x server
+│       │                  #   (paths & body encoding); the SDK is not imported
+│       │                  #   at all. Server quirks documented inline:
+│       │                  #   messages `limit` caps at 200; session create sends
+│       │                  #   `location.directory` (a flat `directory` is silently
+│       │                  #   ignored) and ACCEPTS `metadata` (curl-verified
+│       │                  #   v2.0.11, echoed + listed — the cross-instance
+│       │                  #   whitelist stamp, see sessionRegistry.CLIENT_SOURCE);
+│       │                  #   `?roots=true` doesn't work (root sessions are
+│       │                  #   filtered client-side); questions are forms on this
+│       │                  #   server generation; GET /api/session/active seeds busy
+│       │                  #   state predating the event stream. Also the session
+│       │                  #   REVERT trio (stage/clear/commit — the
+│       │                  #   edit-last-message primitive, v2.0.11): staging
+│       │                  #   at message M undoes the file changes of the
+│       │                  #   turns after M immediately, committing deletes
+│       │                  #   M AND everything after it, and clearing
+│       │                  #   re-applies the undone files. Plus the binary
+│       │                  #   fs/read (readFileBlob → Blob, same
+│       │                  #   location-confined shape as readTextFile)
+│       │                  #   feeding the attachment-chip image previews.
+│       │                  #   Plus turnDiff — the per-TURN diff
+│       │                  #   (GET /api/session/{id}/diff?from=<userMsg>,
+│       │                  #   binary-verified v2.0.11) feeding the run
+│       │                  #   footers' edit summaries: snapshot-based, so
+│       │                  #   subagent/bash edits count and the `from`
+│       │                  #   must be a USER message id (a turn spans
+│       │                  #   prompt → next idle; steered prompts join
+│       │                  #   the same turn). Plus the BRANCH/WORKTREE
+│       │                  #   trio feeding the title-bar chip and the
+│       │                  #   branch-bound sessions (all curl-verified
+│       │                  #   v2.0.11): listBranches (GET /api/vcs/branch
+│       │                  #   — markerless list, same warmup-empty-first-
+│       │                  #   call race as workspaceDiff) and createWorktree
+│       │                  #   (/api/worktree, projectID-addressed; create
+│       │                  #   checks out DETACHED at the branch tip. The
+│       │                  #   list / remove routes are deliberately NOT
+│       │                  #   wrapped — removal is never automatic, see
+│       │                  #   worktreeSessions.
+│       │                  #   Current branch = readTextFile of
+│       │                  #   .git/HEAD + gitInfo.parseGitHead. PLUS the
+│       │                  #   SHELL EXECUTION PRIMITIVE feeding the worktree
+│       │                  #   write-back (worktreeSync.ts): spawnShell
+│       │                  #   (POST /api/shell — single command string via
+│       │                  #   the user's LOGIN SHELL, argv-style args
+│       │                  #   silently ignored, curl-verified) + awaitShell
+│       │                  #   (polls the shell RECORD until exited; the
+│       │                  #   exit code comes from data.exit — echoing $?
+│       │                  #   would be a bashism under fish). PLUS THE
+│       │                  #   SESSION INBOX trio feeding the interrupt
+│       │                  #   sweep AND the queued-prompt mirror
+│       │                  #   (source-verified v2.0.11):
+│       │                  #   listSessionInbox (GET /api/session/{id}/inbox
+│       │                  #   — the PERSISTED pending input table, rows
+│       │                  #   ordered by enqueued_seq; a prompt POSTed
+│       │                  #   mid-run without `delivery` parks there as
+│       │                  #   a steer row until a step boundary promotes
+│       │                  #   it, while delivery:"queue" rows are the
+│       │                  #   SERVER-NATIVE queued prompts — invisible
+│       │                  #   to the running turn, auto-drained as fresh
+│       │                  #   turns when it ends, and readable by every
+│       │                  #   client; see promptQueue.ts) +
+│       │                  #   cancelSessionInbox (DELETE
+│       │                  #   /api/session/{id}/inbox/{inboxID} — no-op
+│       │                  #   on already-delivered rows; emits
+│       │                  #   session.inbox.cancelled) — the server's
+│       │                  #   interrupt endpoint does NOT clear the
+│       │                  #   inbox, so "stop means stop" needs the sweep
+│       │                  #   (useSessionMessages.interrupt). sendPrompt
+│       │                  #   takes an optional delivery:"queue" — the
+│       │                  #   POST RESPONSE IS the inbox row (id +
+│       │                  #   delivery + payload, curl-verified), which
+│       │                  #   is what lets the optimistic queue row
+│       │                  #   adopt the server id without text matching.
+├── opencode/              # THE domain layer — backend-AGNOSTIC since the
+│   │                      #   backend contract: everything here consumes the
+│   │                      #   `Backend` handle (src/backend/) through the
+│   │                      #   context split or the use* hooks, never OpenCode
+│   │                      #   itself — the directory keeps its historical
+│   │                      #   name. The few files that DO need an OpenCode-only
+│   │                      #   mechanism are on the boundary guard's allowlist
+│   │                      #   (docs/BACKEND_CONTRACT.md §10).
 │   ├── configFiles.ts     # globalConfigTarget — where the global opencode.json
 │   │                      #   lives, derived from GET /api/config (pure), plus
 │   │                      #   readGlobalConfig — the ONE discovery+read step
@@ -1089,24 +1235,6 @@ src/
 │   │                      #   query — fresh per-run memo + a shared
 │   │                      #   localStorage stub re-seeding each instance's
 │   │                      #   persisted store).
-│   ├── chatMessages.ts     # The transcript's message VIEW MODEL — split from
-│   │                      #   types.ts (the pure wire types stay there):
-│   │                      #   Assistant*Part, ChatUserMessage (with the
-│   │                      #   LOCAL-ONLY localKey/sendFailed/command fields
-│   │                      #   of the optimistic UI), the ChatMessage union,
-│   │                      #   the type guards + nextLocalId() (the
-│   │                      #   collision-proofed `local-*` id every
-│   │                      #   optimistic row mints — two sends in one
-│   │                      #   Date.now() millisecond used to collide).
-│   │                      #   types.ts re-exports it all (34 imports
-│   │                      #   unchanged).
-│   ├── eventStream.ts     # SSE transport: OpencodeEvent envelope +
-│   │                      #   streamServerEvents (fetch-based; the Authorization
-│   │                      #   header rules out native EventSource) with backoff
-│   │                      #   reconnect.
-│   ├── types.ts           # Wire types hand-defined from live observation of server
-│   │                      #   v2.0.x (NOT the SDK's shapes) + ChatMessage model +
-│   │                      #   PendingCommand + EventMap keyed by bus event type.
 │   ├── messageStore.ts    # Pure per-session message reducer: applyEvent (bus →
 │   │                      #   list), applySeedPage/applyOlderPage (server merges that
 │   │                      #   never truncate streamed content). Clone-on-write —
@@ -1403,7 +1531,7 @@ src/
 │   │                      #   pattern): one entry per (session, user
 │   │                      #   message) holding the files that prompt's
 │   │                      #   TURN changed + summed line counts, fetched
-│   │                      #   from api.sessionTurnDiff (the server's
+│   │                      #   from api.turnDiff (the server's
 │   │                      #   SNAPSHOT-based per-turn diff — authoritative,
 │   │                      #   includes subagent/bash edits no client-side
 │   │                      #   fold over tool inputs can see). A turn's
@@ -1418,12 +1546,6 @@ src/
 │   │                      #   error and the footer chip stays hidden — no
 │   │                      #   snapshot data, no summary. summarizeTurnDiff
 │   │                      #   is pure + node-testable (turnEdits.test.ts).
-│   ├── connectionContext.tsx # THE CONTEXT SPLIT, base layer: ConnectionProvider
-│   │                      #   + useConnection() distribute useOpencode's api/
-│   │                      #   subscribe/status to anything needing a raw handle
-│   │                      #   (settings' credential flows, composer file/command
-│   │                      #   lookups, terminal output polling) — no more
-│   │                      #   api/subscribe props threaded through every level.
 │   ├── catalogContext.tsx # Settings-domain layer: CatalogProvider hosts
 │   │                      #   useModelCatalog ONCE; useCatalog() feeds the
 │   │                      #   composer pickers, ChatView's image-capability
@@ -1447,12 +1569,6 @@ src/
 │   │                      #   wire; the stores themselves are untouched.
 │   │                      #   The surface choreography's readiness protocol
 │   │                      #   builds on this provider (see ensureSessionSeeded).
-│   ├── useOpencode.ts     # Server connection: invoke("opencode_start") → API client
-│   │                      #   + auth token + event stream; subscribe() fans frames out
-│   │                      #   to handlers. Server lifecycle is Rust-owned — the effect
-│   │                      #   cleanup deliberately does NOT stop it, so StrictMode's
-│   │                      #   mount/unmount/mount can't tear it down. "opencode-status"
-│   │                      #   events surface async exits as {state:"error"}.
 │   ├── sessionRegistry.ts # THE sidebar's session WHITELIST (the fix for
 │   │                      #   the recurring "untitled session in the home
 │   │                      #   dir" strangers): the ids of sessions created
@@ -1500,8 +1616,8 @@ src/
 │   │                      #   NOR does a POSSIBLY-TRUNCATED list prune:
 │   │                      #   GET /api/session has a HIDDEN default
 │   │                      #   limit=50 (curl-verified v2.0.11 — see
-│   │                      #   api/sessions.ts' quirk note; the client
-│   │                      #   fetches with SESSIONS_LIST_LIMIT=2000),
+│   │                      #   the adapter's sessions domain; the client
+│   │                      #   reads a bounded list reporting `complete`),
 │   │                      #   and pruning/compacting against a partial
 │   │                      #   list silently deleted membership for every
 │   │                      #   session beyond the cut — the "吞会话" bug
@@ -1634,9 +1750,9 @@ src/
 │   │                      #   functions). This file re-exports them all — the
 │   │                      #   historical single-module import surface, consumer
 │   │                      #   imports unchanged. The value-import cycle with
-│   │                      #   useOpencode dissolved: reseedAllSessions now
-│   │                      #   imported from the store file (the OpencodeEvent
-│   │                      #   Handler back-edge stays type-only). One entry per
+│   │                      #   useOpenCode dissolved: reseedAllSessions now
+│   │                      #   imported from the store file (the BackendEventHandler
+│   │                      #   back-edge stays type-only). One entry per
 │   │                      #   session, surviving ChatView unmounts AND webview reloads
 │   │                      #   — backgrounded sessions keep accumulating deltas; entries
 │   │                      #   drop on session.deleted). One global bus handler applies
@@ -1726,7 +1842,7 @@ src/
 │   │                      #   interruptSession keyboard shortcut.
 │   │                      #   interrupt() therefore (1)
 │   │                      #   SWEEPS the inbox after the interrupt POST
-│   │                      #   (list + DELETE every pending row — api.ts
+│   │                      #   (list + DELETE every pending row — the adapter's
 │   │                      #   listSessionInbox/cancelSessionInbox; best-
 │   │                      #   effort, logged) and (2) FENCES send()/
 │   │                      #   editResend() on the stopping marker: a
@@ -2069,7 +2185,7 @@ src/
 │   │                      #   own checkout looks untouched. All git
 │   │                      #   sequences curl-verified against server
 │   │                      #   v2.0.11's shell API (POST /api/shell —
-│   │                      #   see api.ts spawnShell): commit the dirty
+│   │                      #   see the adapter's spawnShell): commit the dirty
 │   │                      #   tree on the detached HEAD (`git add -A &&
 │   │                      #   git commit`, fixed message, "nothing to
 │   │                      #   commit" race tolerated), then advance the
@@ -2229,7 +2345,7 @@ src/
 │   │                      #   isMobileApp() — the desktop's loopback
 │   │                      #   upload keeps originals (the base64 prompt
 │   │                      #   POST is the mobile frp route's biggest
-│   │                      #   body; see api.ts's UPLOAD_TIMEOUT_MS).
+│   │                      #   body; see the transport's UPLOAD_TIMEOUT_MS).
 │   ├── dragRegionDoubleClick.ts # pure predicate behind the title-bar double-click
 │   ├── backStack.ts      # The mobile BACK-LEVEL STACK (node-testable,
 │   │                      #   the persistedStore degradation pattern):
@@ -4827,7 +4943,7 @@ desktop lock/npm versions — caret CANNOT stay on a minor, see
 mobile/README.md). **v2 architecture — the desktop-tree takeover**: the
 mobile app mounts the REAL desktop `App` (the whole UI tree: transcript,
 composer, settings, drawer sidebar) and talks to the DESKTOP's opencode
-**directly** through the server's frp route — `useOpencode`'s
+**directly** through the server's frp route — `useOpenCode`'s
 `isMobileApp()` remote branch fetches the credential from
 `GET /api/frp/connect` (the account's current route id + the desktop's
 opencode password) and connects to `<server>/t/<routeId>/` with
@@ -4841,7 +4957,7 @@ with the desktop's frpc down, so the data path is probed
 (listSessions, 5s retry; a 401 = password rotated → re-fetch
 credentials and rebuild, else the probe loops) BEFORE the app flips to
 connected — an unreachable desktop renders the welcome screen's status
-line as an i18n error (OpencodeStatus error reason → App.tsx's
+line as an i18n error (BackendStatus error reason → App.tsx's
 CONNECTION_ERROR_TEXT key map) while the retry loop waits, so a
 re-opened signed-in app never lands in a silently broken surface; the
 login screen does NO desktop pre-flight of its own (both entries and
@@ -4876,7 +4992,7 @@ TCP mode, which needs 14601 published publicly)); **desktop**
 `src-tauri/src/frp.rs` (frpc child lifecycle, the opencode.rs pattern)
 driven by `src/hooks/useServerFrp.ts` (AppBody, gated by the Server
 settings' 远程访问开关 — registers the password + heartbeat, derives
-the local port/password from the OpencodeApi handle) +
+the local port/password from the OpenCodeBackend handle) +
 `scripts/fetch-frp.mjs` (the pinned frpc resource sidecar — mirror-
 aware + sha256-verified; frpc 0.71.1 runs against the compose's
 0.71.0-alpine frps — cross-version verified, see §1's version note).
@@ -5214,7 +5330,7 @@ src/
 
 Desktop half: `src/opencode/serverConnection.ts` (the connection
 persistedStore `"lumina-code:server-connection"` + LuminaServerApi —
-the OpencodeApi pattern applied to the companion server; token lives in
+the OpenCodeBackend pattern applied to the companion server; token lives in
 the app's state/state.json (lib/persistedStore.ts over
 tauri-plugin-store; migrated from the webview's localStorage), revocable
 from the web console; the store
@@ -5229,7 +5345,7 @@ needs `os:allow-hostname` in every shell's capabilities, which
 `os:default` deliberately withholds) and
 `src/hooks/useServerFrp.ts` (the engine, mounted once in AppBody:
 fetches /api/frp/config, registers the local opencode password —
-derived from the OpencodeApi handle's Basic authorization — with a
+derived from the OpenCodeBackend handle's Basic authorization — with a
 5-minute heartbeat, supervises the frpc sidecar through the Rust
 frp_start/frp_stop commands, and re-runs whenever the local opencode
 handle changes [restart = new port + password]; failures log + retry
@@ -5252,7 +5368,7 @@ proxies off; the webview fetch path proved unusable on proxy-fronted
 networks, see that module's header), so login/settings/frp engine all
 bypass the browser network stack; `src/opencode/
 mobileConnection.ts` is the MOBILE app's own connection store (login
-screen ↔ useOpencode's remote branch).
+screen ↔ useOpenCode's remote branch).
 
 Scripts (root): `pnpm server:dev|build|test|typecheck`; CI:
 `.github/workflows/ci-server.yml` (vitest + next build). Server tests
@@ -5266,17 +5382,26 @@ route-level libs directly with :memory: databases.
 ### 3.1 Layering — one direction of dependency
 
 ```
-types (opencode/types.ts, i18n keys)  ←  opencode/ + lib/  ←  hooks/  ←  components/  ←  App
+backend/ (the contract: types, events, `Backend`)  ←  opencode/ + lib/  ←  hooks/  ←  components/  ←  App
+        ↑ implemented by backend/opencode/ — the OpenCode adapter, the ONLY code that knows the wire
 ```
 
 - `lib/`, `opencode/messageStore.ts` and `opencode/pendingCommands.ts` are
   pure: no React, no JSX. Pure
   modules are what `pnpm test` can load (node:test + type stripping, no
   bundler) — keep new logic testable by keeping it there.
-- `opencode/` is the only layer that talks to the server. Components never
-  `fetch()` the server directly — they consume the context split
+- `opencode/` is the only layer that uses the backend, and it does so
+  exclusively through the `Backend` contract (`src/backend/backend.ts`).
+  OpenCode itself — its endpoints, envelopes and quirks — lives in exactly
+  one place, `src/backend/opencode/`; nothing else imports its transport
+  (`src/backend/boundary.test.ts` enforces it, §3.6). Components never
+  `fetch()` the backend directly — they consume the context split
   (`useConnection` / `useCatalog` / `useSessionData` and friends) or go
   through the `use*` hooks.
+- `src/backend/` (outside the adapter) is a LEAF: it imports its own files,
+  React and nothing from `opencode/`, `hooks/` or `components/`. A new
+  backend capability is a method on `Backend`, implemented in the adapter —
+  never an import of the adapter from the domain layer.
 - `hooks/` may import `lib/` and `opencode/`, never `components/`.
 - `App.tsx` owns the connection and distributes it through the providers
   (Connection → Catalog + SessionData); AppBody below them is a consumer
@@ -5284,12 +5409,15 @@ types (opencode/types.ts, i18n keys)  ←  opencode/ + lib/  ←  hooks/  ←  c
 
 ### 3.2 Single Source of Truth (no duplication)
 
-- **Server access** → only through `OpencodeApi` (`opencode/api.ts`) or the
-  bus (`subscribe` + `messageStore.applyEvent`). Never a second fetch
-  client, and never re-derive wire shapes from the SDK — `types.ts` is the
-  authority (verified against the installed server). Components never
-  `fetch()` the server directly — the handles flow from App's useOpencode
-  through the CONTEXT SPLIT (ConnectionProvider / CatalogProvider /
+- **Backend access** → only through the `Backend` contract
+  (`src/backend/backend.ts`) or the bus (`subscribe` +
+  `messageStore.applyEvent`), typed with `src/backend/types.ts` and
+  `events.ts`. Never a second client, and never let a wire shape reach the
+  domain layer: OpenCode's endpoints and quirks belong in
+  `src/backend/opencode/` alone (`docs/BACKEND_CONTRACT.md` is the
+  reference). Components never `fetch()` the backend directly — the handle
+  flows from App's useOpenCode through the CONTEXT SPLIT
+  (ConnectionProvider in `backend/connectionContext.tsx`; CatalogProvider /
   SessionDataProvider in `opencode/*Context.tsx`), and data arrives via
   their `use*` bindings or the use* hooks underneath.
 - **Platform checks** → `lib/platform.ts`. **Glass/backdrop-filter** →
@@ -5388,6 +5516,14 @@ and its fs-touching plan-document writers (against temp dirs) live under
 test there. New pure logic
 that matters (reducers, collectors, mapping) belongs in a pure module WITH
 a colocated test; UI wiring is verified by `pnpm build` + running the app.
+Two more guards ride the same runner: `src/backend/boundary.test.ts` (the
+import boundary of §3.1 — nothing outside the adapter touches OpenCode's
+transport, and only the allowlisted host-specific files import its public
+entry) and the OpenCode adapter's own tests
+(`src/backend/opencode/openCodeBackend.test.ts`, which script the
+transport's `fetch` — no network). A pure helper that needs a few backend
+methods takes a `Pick<Backend, …>` slice, so its test fake is
+compiler-checked against the contract instead of cast.
 The Rust side currently has no test suite — keep it thin enough not to
 need one, and extract anything that grows logic into the frontend's pure
 layer instead.
@@ -5511,10 +5647,12 @@ a comment saying why.
 1. **Do not duplicate.** Grep for existing logic (api methods, hooks, UI
    primitives) before writing new. If signatures differ slightly,
    generalize the existing one rather than adding a parallel one.
-2. **Respect the layering** (§3.1). Server access stays in `opencode/`;
-   pure logic in `lib/` or pure domain modules; JSX in `components/`.
-3. **Bump the OpenCode pin in all three places** (fetch script, Rust
-   constant, SDK) or none.
+2. **Respect the layering** (§3.1). A backend capability is a `Backend`
+   method, implemented in `src/backend/opencode/`; using the backend stays
+   in `opencode/`; pure logic in `lib/` or pure domain modules; JSX in
+   `components/`.
+3. **Bump the OpenCode pin in both places** (fetch script, Rust constant)
+   or none.
 4. **Every async operation and error path logs** via the plugin logger —
    never `console.*`, never a bare `.then()` (§3.5).
 5. **All user-visible strings go through `useI18n`**, with keys added to
@@ -5526,30 +5664,40 @@ a comment saying why.
 8. **Behavior-preserving refactors only** unless explicitly asked. Strings
    coupled across the Rust/frontend boundary (`opencode_start`,
    `opencode-status`, `is_wayland`, and the `OpencodeConnection` camelCase
-   fields mirrored in `useOpencode.ts`) must change on both sides or never.
+   fields mirrored in `useOpenCode.ts`) must change on both sides or never.
 9. **Verify with `pnpm build && pnpm test`** (and `cargo check` for backend
    changes) before claiming done. Strict tsconfig makes unused code a
    build failure.
 10. **Don't trust the SDK's shapes.** When a server field behaves
     unexpectedly, verify against the running server and record the quirk in
-    `api.ts`/`types.ts` — the inline comments there are the collected
-    server-behavior doc for v2.0.x.
+    the adapter's domain files (`src/backend/opencode/api/`) and in the
+    quirk register of `docs/BACKEND_CONTRACT.md` (§8) — together they are
+    the collected server-behavior doc for v2.0.x.
 11. **Document significant new modules** in §2 (Source Map) so the next
     contributor knows they exist.
+12. **Never import `src/backend/opencode/` from contract code.** The app
+    depends on `Backend` (`src/backend/`); OpenCode's transport is private
+    to the adapter. A genuinely OpenCode-only need narrows the handle with
+    `asOpenCode()` and earns an entry — with a reason — in the boundary
+    guard's `HOST_SPECIFIC` allowlist; everything else goes onto the
+    contract. `pnpm test` fails otherwise. `docs/BACKEND_CONTRACT.md` is
+    the reference.
 
 ---
 
 ## 5. When You're Unsure
 
-- **Where does X belong?** §3.1. Server talk → `opencode/`; pure logic →
-  `lib/` (or a pure module next to its consumer); React-aware → `hooks/`;
-  JSX → `components/`.
+- **Where does X belong?** §3.1. "A backend does X" → a `Backend` method
+  (`src/backend/backend.ts`, implemented in `src/backend/opencode/`); using
+  the backend → `opencode/`; pure logic → `lib/` (or a pure module next to
+  its consumer); React-aware → `hooks/`; JSX → `components/`.
 - **Is this a duplicate?** Grep. Especially color math, glass, motion,
-  buttons, and any `fetch(` outside `opencode/api.ts`.
-- **Server returned something weird?** Check `api.ts`/`types.ts` inline
-  comments first — envelope unwrapping, `location.directory`, limit caps,
-  transient empty reads, and SPA-HTML-on-unknown-routes are all documented
-  there. Empty list ≠ no data (storage-lock race → retry, §useModelCatalog).
+  buttons, and any `fetch(` outside `src/backend/opencode/`.
+- **The backend returned something weird?** Check the quirk register
+  (`docs/BACKEND_CONTRACT.md` §8) and the adapter's domain comments first —
+  envelope unwrapping, `location[directory]`, limit caps, transient empty
+  reads, and SPA-HTML-on-unknown-routes are all documented there. Empty
+  list ≠ no data (storage-lock race → retry, §useModelCatalog).
 - **Can I rebuild a message list from the server?** No — streamed parts
   exist only on the bus (§3.3). Merge via `messageStore` helpers.
 - **Why doesn't the app start?** Most common: sidecar missing (`pnpm

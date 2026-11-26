@@ -9,7 +9,7 @@ import {isMobileApp} from "../../lib/platform.ts";
 import {useScrollEdges, fadeClasses} from "../../hooks/useScrollEdges.ts";
 import {useOutsideDismiss} from "../../hooks/useOutsideDismiss.ts";
 import {useStatsExpanded, useStatsPanelMode, usePendingStatsDrill, clearStatsDrill} from "../../hooks/useStatsPanelMode.ts";
-import type {WorkspaceDiffEntry} from "../../opencode/types.ts";
+import type {WorkspaceDiffEntry} from "../../backend/types.ts";
 import type {SessionShellRef, SessionSubagentRef, SessionTodos} from "../../opencode/sessionActivity.ts";
 import {driftNeedsSync} from "../../opencode/worktreeSync.ts";
 import type {DocRow} from "../../opencode/workspaceDocuments.ts";

@@ -9,9 +9,9 @@ import officePdfVendorSource from "../plugins/officeToolsVendor/pdf.min.mjs?raw"
 import officePdfWorkerSource from "../plugins/officeToolsVendor/pdf.worker.mjs?raw";
 import officePdfDataVendorSource from "../plugins/officeToolsVendor/pdfData.mjs?raw";
 import officePptxVendorSource from "../plugins/officeToolsVendor/pptxgenjs.mjs?raw";
-import type {OpencodeApi} from "./api/index.ts";
+import {asOpenCode, type OpenCodeBackend} from "../backend/opencode/index.ts";
 import {globalConfigTarget} from "./configFiles.ts";
-import {useConnection} from "./connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {
     mergeOfficeToolsPlugin,
     OFFICE_TOOLS_PLUGIN_DIR,
@@ -37,11 +37,11 @@ export type OfficeToolsEnsureResult =
     | {status: "current"}
     | {status: "skipped"; reason: "no-config-target" | "jsonc" | "read-failed" | "invalid-config"};
 
-export async function ensureOfficeToolsPlugin(api: OpencodeApi): Promise<OfficeToolsEnsureResult> {
+export async function ensureOfficeToolsPlugin(api: OpenCodeBackend): Promise<OfficeToolsEnsureResult> {
     return serializeConfigWrite(() => ensureOfficeToolsPluginLocked(api));
 }
 
-async function ensureOfficeToolsPluginLocked(api: OpencodeApi): Promise<OfficeToolsEnsureResult> {
+async function ensureOfficeToolsPluginLocked(api: OpenCodeBackend): Promise<OfficeToolsEnsureResult> {
     const entries = await api.listConfigEntries();
     const target = globalConfigTarget(entries ?? []);
     if (!target) return {status: "skipped", reason: "no-config-target"};
@@ -113,9 +113,12 @@ async function ensureOfficeToolsPluginLocked(api: OpencodeApi): Promise<OfficeTo
 export function useOfficeToolsInstall(): void {
     const {api} = useConnection();
     useEffect(() => {
-        if (!api) return;
+        // Installing an OpenCode PLUGIN is meaningful only on the OpenCode
+        // backend — anything else has no plugin system to install into.
+        const oc = asOpenCode(api);
+        if (!oc) return;
         let cancelled = false;
-        ensureOfficeToolsPlugin(api).then((result) => {
+        ensureOfficeToolsPlugin(oc).then((result) => {
             if (cancelled) return;
             if (result.status === "installed") {
                 info("Installed/updated the office-tools plugin (document tools now available)").catch(() => {});

@@ -2,7 +2,8 @@ import {useEffect} from "react";
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {invoke} from "@tauri-apps/api/core";
 import {listen} from "@tauri-apps/api/event";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
+import {asOpenCode} from "../backend/opencode/index.ts";
 import {
     LuminaServerApi,
     setServerFrpRouteId,
@@ -101,8 +102,13 @@ export function useServerFrp(): void {
         // fresh route and strand the frpc proxy on the old one).
         let currentRoute = routeId;
 
-        const password = passwordOf(api.authorization);
-        const localPort = Number(new URL(api.baseUrl).port);
+        // Remote access tunnels THIS machine's OpenCode HTTP port and
+        // registers that server's password — connection coordinates only the
+        // OpenCode backend has (the contract is transport-agnostic), so any
+        // other backend lands in the "cannot derive" refusal just below.
+        const oc = asOpenCode(api);
+        const password = oc ? passwordOf(oc.authorization) : null;
+        const localPort = oc ? Number(new URL(oc.baseUrl).port) : Number.NaN;
         if (password === null || !Number.isFinite(localPort) || localPort <= 0) {
             logError("[server-frp] cannot derive opencode password/port from the local connection").catch(() => {});
             setFrpStatus(

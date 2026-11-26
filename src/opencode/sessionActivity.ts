@@ -1,5 +1,5 @@
-import {isAssistantMessage} from "./types.ts";
-import type {AssistantToolPart, ChatMarkerMessage, ChatMessage} from "./types.ts";
+import {isAssistantMessage} from "../backend/types.ts";
+import type {AssistantToolPart, ChatMarkerMessage, ChatMessage} from "../backend/types.ts";
 
 /**
  * Pure session-activity derivations for the stats card: the background

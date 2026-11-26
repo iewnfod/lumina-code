@@ -1,11 +1,12 @@
-import {MESSAGES_PAGE_SIZE} from "../types.ts";
+import {MESSAGES_PAGE_SIZE} from "../../types.ts";
 import type {
     MessagesPage,
-    OpencodeSession,
-    OpencodeServerInfo,
+    AgentSession,
+    BackendInfo,
     SessionInboxItem,
+    SessionList,
     SessionStatsInfo,
-} from "../types.ts";
+} from "../../types.ts";
 import {ApiTransport, UPLOAD_TIMEOUT_MS} from "./transport.ts";
 
 /**
@@ -14,8 +15,9 @@ import {ApiTransport, UPLOAD_TIMEOUT_MS} from "./transport.ts";
  * use) with ~4× headroom while keeping the relist payload bounded
  * (~300KB at 554 sessions; every session.created / inbox.enqueued
  * re-lists, including over the mobile frp route). If a user ever
- * exceeds it, the seed's truncation guard (useSessions) keeps the
- * whitelist safe — only display completeness degrades.
+ * exceeds it, `listSessions` reports `complete: false` and the seed's
+ * truncation guard (useSessions) keeps the whitelist safe — only display
+ * completeness degrades.
  */
 export const SESSIONS_LIST_LIMIT = 2000;
 
@@ -24,9 +26,8 @@ export const SESSIONS_LIST_LIMIT = 2000;
  * the pending inbox, message paging, and the edit-last-message revert
  * trio. Everything verified against server v2.0.11 unless noted.
  *
- * Endpoint map (the paths the rest of the app consumes through this
- * domain):
- *   GET    /api/session                  → list sessions
+ * Endpoint map (the paths this domain requests):
+ *   GET    /api/session                  → list sessions / liveness probe
  *   GET    /api/info                     → server identity (About's version)
  *   POST   /api/session                  → create session
  *   PATCH  /api/session/{id}             → rename session (title)
@@ -38,8 +39,9 @@ export const SESSIONS_LIST_LIMIT = 2000;
  *   DELETE /api/session/{id}/inbox/{iid} → cancel one pending input row
  */
 export interface SessionApi {
-    listSessions(limit?: number): Promise<OpencodeSession[]>;
-    serverInfo(): Promise<OpencodeServerInfo>;
+    listSessions(): Promise<SessionList>;
+    ping(): Promise<void>;
+    info(): Promise<BackendInfo>;
     listActiveSessions(): Promise<Record<string, {type: string}>>;
     sessionStats(opts?: {from?: number; to?: number; tools?: "none" | "summary" | "detail"}): Promise<SessionStatsInfo>;
     createSession(
@@ -55,7 +57,7 @@ export interface SessionApi {
              *  normalizes a `variant: "default"` back). */
             model?: {providerID: string; modelID: string};
         },
-    ): Promise<OpencodeSession>;
+    ): Promise<AgentSession>;
     deleteSession(sessionId: string): Promise<void>;
     renameSession(sessionId: string, title: string): Promise<void>;
     listMessagesPage(sessionId: string, cursor?: string): Promise<MessagesPage>;
@@ -74,12 +76,11 @@ export interface SessionApi {
 }
 
 /** The sessions domain methods (see the interface); composed onto the
- *  OpencodeApi prototype in index.ts. */
+ *  OpenCodeBackend prototype in index.ts. */
 export const sessionsApi: SessionApi & ThisType<ApiTransport> = {
-    /**
-     * List sessions, newest-updated first. Pass `limit` ONLY for
-     * liveness probes that ignore the body — every data consumer wants
-     * the DEFAULT FULL LIST.
+    /** List sessions, newest-updated first, as one bounded read that
+     *  reports whether it may have been cut off. Callers that only need
+     *  LIVENESS use {@link ping} — never this method.
      *
      * QUIRK (curl-verified v2.0.11, live-diagnosed 2026-11): the
      * endpoint has a HIDDEN DEFAULT `limit=50` — a bare GET returns
@@ -88,25 +89,34 @@ export const sessionsApi: SessionApi & ThisType<ApiTransport> = {
      * values (it is a plain SQL LIMIT — 1000/10000 both return the
      * full set, no clamping), and there is NO paging: `cursor` answers
      * 400, `offset` is silently ignored. So the one safe shape is a
-     * limit large enough to cover the whole storage — the default
-     * SESSIONS_LIST_LIMIT below. This is not just a display concern:
-     * the sidebar's whitelist derives prune/compact decisions from
-     * this list (useSessions' seed), so a truncated list silently
-     * DELETED membership for every session outside the window — the
-     * "吞会话" bug. `SESSIONS_LIST_LIMIT` is exported for that seed's
-     * truncation guard: a list of EXACTLY that length may be cut off,
-     * so destructive reconciliation must stand down (the sibling of
-     * the documented empty-list guard).
-     */
-    listSessions(limit: number = SESSIONS_LIST_LIMIT): Promise<OpencodeSession[]> {
-        return this.request<OpencodeSession[]>(`/api/session?limit=${Math.max(1, Math.floor(limit))}`);
+     * limit large enough to cover the whole storage —
+     * SESSIONS_LIST_LIMIT. This is not just a display concern: the
+     * sidebar's whitelist derives prune/compact decisions from this
+     * list, so a truncated list silently DELETED membership for every
+     * session outside the window — the "吞会话" bug. Hence the contract's
+     * `complete` flag: a list of EXACTLY the limit may be cut off, so
+     * `complete` comes back false and destructive reconciliation stands
+     * down (the sibling of the documented empty-list guard). */
+    listSessions(): Promise<SessionList> {
+        return this.request<AgentSession[]>(`/api/session?limit=${SESSIONS_LIST_LIMIT}`).then((list) => {
+            const sessions = Array.isArray(list) ? list : [];
+            return {sessions, complete: sessions.length < SESSIONS_LIST_LIMIT};
+        });
+    },
+
+    /** Liveness probe: the smallest possible list read (the body is
+     *  discarded). The mobile route runs it before the connect flips and
+     *  then every 30s, so it must stay a single cheap request — a full
+     *  list is ~300KB over the frp route. Any non-2xx answer rejects. */
+    ping(): Promise<void> {
+        return this.request<unknown>("/api/session?limit=1").then(() => undefined);
     },
 
     /** The server's own identity report — the About pane's version source.
      *  Live-verified v2.0.11: auth required (401 without), body is NOT
      *  envelope-wrapped (`request` passes the bare object through). */
-    serverInfo(): Promise<OpencodeServerInfo> {
-        return this.request<OpencodeServerInfo>("/api/info");
+    info(): Promise<BackendInfo> {
+        return this.request<BackendInfo>("/api/info");
     },
 
     /** Sessions with an execution in flight — a `{sessionID: {type:
@@ -173,7 +183,7 @@ export const sessionsApi: SessionApi & ThisType<ApiTransport> = {
             agent?: string;
             model?: {providerID: string; modelID: string};
         } = {},
-    ): Promise<OpencodeSession> {
+    ): Promise<AgentSession> {
         const payload: {
             title?: string;
             location?: {directory: string};
@@ -186,7 +196,7 @@ export const sessionsApi: SessionApi & ThisType<ApiTransport> = {
         if (body.metadata !== undefined) payload.metadata = body.metadata;
         if (body.agent) payload.agent = body.agent;
         if (body.model) payload.model = {providerID: body.model.providerID, id: body.model.modelID};
-        return this.request<OpencodeSession>("/api/session", {
+        return this.request<AgentSession>("/api/session", {
             method: "POST",
             body: JSON.stringify(payload),
         });

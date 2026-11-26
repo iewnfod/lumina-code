@@ -1,23 +1,24 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {error, info, warn} from "@tauri-apps/plugin-log";
 import {loadState, saveState} from "../lib/persist.ts";
-import {fileRefToPromptFile, OpencodeApi} from "./api/index.ts";
+import type {Backend} from "../backend/backend.ts";
+import {fileRefToPromptFile} from "../backend/types.ts";
 import {type AppMode, pickableAgents, sessionMode, useAppMode} from "./appMode.ts";
 import {LUMINA_DAILY_AGENT_ID} from "./toolPluginConfig.ts";
 import {ensureDefaultWorkspace, resolveDefaultWorkspace, resolveSessionDirectory} from "./defaultWorkspace.ts";
 import {appendFailedPrompt, prepareCommandSubmission} from "./useSessionMessages.ts";
 import {useCatalog} from "./catalogContext.tsx";
-import {useConnection} from "./connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {useSessionData} from "./sessionDataContext.tsx";
 import {divertAttachmentsForSend, modelAcceptsImages} from "./visionAttachments.ts";
 import {mainDirFor, projectIdForDirectory, recordWorktree} from "./worktreeSessions.ts";
 import type {
     ComposerAttachment,
     ComposerFileRef,
-    OpencodeSession,
+    AgentSession,
     PendingCommand,
     SessionModelRef,
-} from "./types.ts";
+} from "../backend/types.ts";
 
 /** Resolve the directory a branch-bound first send should create its
  *  session in: a server-managed linked WORKTREE pinned at the branch
@@ -26,7 +27,7 @@ import type {
  *  log (the send proceeds, honestly on the repo's own checkout; the
  *  title bar shows the main directory's real branch). */
 async function resolveBranchDirectory(
-    api: OpencodeApi,
+    api: Backend,
     mainDir: string,
     branch: string,
 ): Promise<string> {
@@ -69,13 +70,13 @@ async function resolveBranchDirectory(
  * CatalogProvider; this hook is pure flow control on top of them.
  */
 export function useSessionFlow(): {
-    sessions: OpencodeSession[];
+    sessions: AgentSession[];
     /** True once the first session list has landed. */
     sessionsLoaded: boolean;
     busyIds: ReadonlySet<string>;
     activeId: string | null;
     setActiveId: (id: string | null) => void;
-    activeSession: OpencodeSession | null;
+    activeSession: AgentSession | null;
     /** Composer selections: the session's own once it exists, else the
      *  staged/fallback pick. */
     effectiveModel: SessionModelRef | null;

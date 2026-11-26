@@ -3,7 +3,7 @@ import {getCurrentWindow} from "@tauri-apps/api/window";
 import {invoke} from "@tauri-apps/api/core";
 import {info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {isPermissionGranted, requestPermission, sendNotification} from "@tauri-apps/plugin-notification";
-import {useConnection} from "../opencode/connectionContext.tsx";
+import {useConnection} from "../backend/connectionContext.tsx";
 import {
     attentionTitleKey,
     notifySubject,

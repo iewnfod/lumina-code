@@ -5,7 +5,7 @@ import type {
     ChatMessage,
     FormRequest,
     PermissionRequest,
-} from "../../opencode/types.ts";
+} from "../../backend/types.ts";
 
 /**
  * Subagent children's asks, derived for the conversation the user is

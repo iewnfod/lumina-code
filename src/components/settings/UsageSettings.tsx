@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useMemo, useState} from "react";
 import {Tab, Tabs} from "@heroui/react";
 import {error as logError, info as logInfo} from "@tauri-apps/plugin-log";
-import type {OpencodeApi} from "../../opencode/api/index.ts";
-import type {SessionStatsInfo} from "../../opencode/types.ts";
+import type {Backend} from "../../backend/backend.ts";
+import type {SessionStatsInfo} from "../../backend/types.ts";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {usePhoneLayout} from "../../hooks/useLayoutMode.ts";
@@ -32,7 +32,7 @@ const RANGES = [7, 30] as const;
  * out of its row, a failed summary degrades the header to the series'
  * own aggregate, and only a total failure shows the error state.
  */
-export default function UsageSettings({api}: {api: OpencodeApi | null}) {
+export default function UsageSettings({api}: {api: Backend | null}) {
     const colors = useColors();
     const t = useI18n();
     const {models} = useCatalog();
