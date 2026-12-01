@@ -1916,7 +1916,13 @@ src/
 │   │                      #   belongs to that half (else the welcome
 │   │                      #   screen; the sync effect's ownership guard
 │   │                      #   keeps the switch render's stale activeId out
-│   │                      #   of the new half's entry). Consumes the context split
+│   │                      #   of the new half's entry — and the mode-switch
+│   │                      #   effect has the MIRROR guard: an activeId that
+│   │                      #   already belongs to the NEW half (mode + id
+│   │                      #   switched in ONE batch — App's tray-driven
+│   │                      #   openSessionFromTray) is never written into the
+│   │                      #   left half's memory, so switching back still
+│   │                      #   reopens where the user left off). Consumes the context split
 │   │                      #   (connection handles + catalog + the
 │   │                      #   provider-hosted session list) — no parameters.
 │   ├── useSessionRequests.ts # Pending server→user asks across ALL sessions (permission
@@ -2719,6 +2725,32 @@ src/
 │   │                      #   effect, extracted); once show() resolves,
 │   │                      #   ensureNativeBlur pushes the native effect
 │   │                      #   (the wl_surface only exists once mapped).
+│   ├── useTraySessions.ts # The system tray's RUNNING-SESSION segment,
+│   │                      #   frontend half (Rust half: src-tauri/src/
+│   │                      #   tray.rs). UP: App feeds it the busy rows
+│   │                      #   (sessionGrouping.ts's traySessionRows, in
+│   │                      #   sidebar order) and it pushes them to the
+│   │                      #   native menu through the `tray_set_sessions`
+│   │                      #   command whenever the VALUE changes (a JSON
+│   │                      #   key, module-level — App rebuilds the array
+│   │                      #   every render and StrictMode remounts must
+│   │                      #   not push twice; UNSET at start so the first
+│   │                      #   effect always pushes, empty list included —
+│   │                      #   Rust drops an identical list, and a webview
+│   │                      #   reload that lost a session meanwhile still
+│   │                      #   converges the menu). DOWN: `listen("lumina-open-
+│   │                      #   session")` — clicking an entry (Rust showed
+│   │                      #   the window already) calls onOpen(id) through
+│   │                      #   a ref, so App's openSessionFromTray can
+│   │                      #   switch the daily/dev half + selectSession in
+│   │                      #   one batch (useSessionFlow's memory guard
+│   │                      #   keeps the left half's last session). Inert
+│   │                      #   on mobile and the CEF runtime (neither shell
+│   │                      #   registers the command — zero IPC, zero
+│   │                      #   logs); a failed push latches (warn once).
+│   │                      #   CROSS-BOUNDARY STRINGS: the command name,
+│   │                      #   the event name and the {sessions:
+│   │                      #   [{id, title}]} payload mirror tray.rs.
 │   ├── useChromeThemeSync.ts # HeroUI dark-class sync + the mobile
 │   │                      #   setChromeBackground push (App's old inline
 │   │                      #   effects, extracted; the glassSurfaceEquivalent
@@ -2962,7 +2994,14 @@ src/
     │                      #   SessionBar renders) + cycleSessionId
     │                      #   (wrapping next/prev; null activeId lands on
     │                      #   the first/last row — the welcome screen's
-    │                      #   entry point).
+    │                      #   entry point) + traySessionRows (the system
+    │                      #   tray's running-session rows: the BUSY
+    │                      #   sessions of a list in its own order, titled
+    │                      #   by SessionInfo.name and capped at 60 CODE
+    │                      #   POINTS — a native menu entry never wraps, and
+    │                      #   a UTF-16 cut could split an emoji; the
+    │                      #   `tray_set_sessions` payload shape, see
+    │                      #   hooks/useTraySessions.ts).
     │                      #   node-testable.
     ├── SessionSurface.tsx  # The session ↔ welcome ↔ settings
     │                      #   SEQUENTIAL surface swap (extracted from
@@ -4637,7 +4676,32 @@ src-tauri/src/
 │                  #   tray-notice-shown) is written after the first
 │                  #   successful send, so restarts stay quiet (a failed
 │                  #   send skips the marker; the AtomicBool only dedupes
-│                  #   within a run).
+│                  #   within a run). THE RUNNING-SESSION SEGMENT: the
+│                  #   menu's top lists every session the frontend reports
+│                  #   as busy — a disabled 「运行中的会话 (N)」header (zh/en
+│                  #   via the same sys-locale texts()), one entry per
+│                  #   session (menu id "session:<id>") and a divider, all
+│                  #   inserted AHEAD of the static items so an idle app's
+│                  #   menu is exactly the old three. Rust knows nothing
+│                  #   about sessions: the frontend PUSHES the list through
+│                  #   the `tray_set_sessions` command ({sessions:
+│                  #   [{id, title}]} — the frontend owns the names and
+│                  #   their language) and sync_session_items rebuilds the
+│                  #   segment whole (an identical list is a no-op — a
+│                  #   rebuild while the menu is open reshuffles it; the
+│                  #   state is a managed TrayMenuState holding the Menu +
+│                  #   the created items under one Mutex; every menu
+│                  #   failure logs and continues, the bookkeeping tracks
+│                  #   exactly the entries that were created so a
+│                  #   half-applied rebuild self-heals). Titles escape `&`
+│                  #   as `&&` — muda's cross-platform mnemonic rule (a
+│                  #   bare "R&D" would drop its ampersand). Clicking an
+│                  #   entry = show_main_window + emit "lumina-open-
+│                  #   session" {id}; the frontend half (hooks/
+│                  #   useTraySessions.ts) switches the surface to it,
+│                  #   daily/dev half included. CROSS-BOUNDARY STRINGS:
+│                  #   the command name, OPEN_SESSION_EVENT and the
+│                  #   payload shape mirror that hook (rule 8).
 │                  #   WHY single-instance must exist: with the window hidden
 │                  #   the process outlives it, and a launcher click would
 │                  #   otherwise spawn a SECOND opencode server sharing the

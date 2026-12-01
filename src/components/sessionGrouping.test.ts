@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {cycleSessionId, flatSessionOrder, groupByDirectory, orderSessions, projectDirOf, relativeAge, type SessionInfo} from "./sessionGrouping.ts";
+import {cycleSessionId, flatSessionOrder, groupByDirectory, orderSessions, projectDirOf, relativeAge, traySessionRows, type SessionInfo} from "./sessionGrouping.ts";
 import type {WorktreeDirs} from "../opencode/worktreeSessions.ts";
 
 function session(id: string, directory?: string, updatedAt?: number): SessionInfo {
@@ -127,4 +127,32 @@ test("cycleSessionId wraps and enters from the welcome screen", () => {
     assert.equal(cycleSessionId(order, null, -1), "c"); // welcome → last
     assert.equal(cycleSessionId(order, "ghost", 1), "a"); // unknown id → first
     assert.equal(cycleSessionId([], null, 1), null); // nothing to switch to
+});
+
+// --- traySessionRows (the tray menu's running-session segment) ---
+
+test("traySessionRows lists the busy rows in list order, the sidebar's name as is", () => {
+    const rows = [
+        {...session("a", "/p1"), name: "Fix login"},
+        {...session("b", "/p1"), name: "无标题"},
+        session("c", "/p1"),
+    ];
+    // b is idle → absent; ids the list does not hold are inert; the
+    // "Untitled" fallback rides SessionInfo.name untouched.
+    assert.deepEqual(traySessionRows(rows, new Set(["c", "a", "ghost"])), [
+        {id: "a", title: "Fix login"},
+        {id: "c", title: "c"},
+    ]);
+    assert.deepEqual(traySessionRows(rows, new Set()), []);
+});
+
+test("traySessionRows caps a long title per code point", () => {
+    const long = "字".repeat(59) + "😀" + "tail";
+    const [row] = traySessionRows([{...session("a"), name: long}], new Set(["a"]));
+    // 59 CJK + the emoji = exactly 60 code points kept (the emoji is ONE
+    // code point, not two UTF-16 units), the tail elided.
+    assert.equal(row.title, "字".repeat(59) + "😀…");
+    // Within the cap: untouched.
+    const [exact] = traySessionRows([{...session("b"), name: "字".repeat(59) + "😀"}], new Set(["b"]));
+    assert.equal(exact.title, "字".repeat(59) + "😀");
 });

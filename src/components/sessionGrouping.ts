@@ -114,3 +114,37 @@ export function cycleSessionId(
     const next = (index + direction + order.length) % order.length;
     return order[next].id;
 }
+
+/** One entry of the system tray's RUNNING-SESSION segment — the payload
+ *  shape of the Rust `tray_set_sessions` command (src-tauri/src/tray.rs;
+ *  CROSS-BOUNDARY SHAPE, keep the two in step). */
+export interface TraySessionRow {
+    id: string;
+    title: string;
+}
+
+/** A native menu entry never wraps, so a long (renamed) title would
+ *  stretch the tray menu across the panel. */
+const TRAY_TITLE_MAX = 60;
+
+/** The tray menu's running-session rows: the BUSY sessions of a list, in
+ *  the list's own order, titled by `SessionInfo.name` (the sidebar's
+ *  "Untitled" fallback already applied) and capped per CODE POINT — never
+ *  per UTF-16 unit, which could split a surrogate pair (emoji, CJK
+ *  extensions). Fed from the same `sessionInfos` the sidebar maps, so the
+ *  tray lists exactly the rows that are visibly pulsing. */
+export function traySessionRows(
+    sessions: readonly SessionInfo[],
+    busyIds: ReadonlySet<string>,
+): TraySessionRow[] {
+    const rows: TraySessionRow[] = [];
+    for (const s of sessions) {
+        if (!busyIds.has(s.id)) continue;
+        const chars = Array.from(s.name);
+        rows.push({
+            id: s.id,
+            title: chars.length > TRAY_TITLE_MAX ? chars.slice(0, TRAY_TITLE_MAX).join("") + "…" : s.name,
+        });
+    }
+    return rows;
+}

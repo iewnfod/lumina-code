@@ -169,8 +169,16 @@ export function useSessionFlow(): {
         // What the LEFT mode had open — activeId is still that mode's
         // value in this render (the restore below only takes effect on
         // the next one). null records the welcome screen just as
-        // faithfully.
-        modeSessionsRef.current[prevMode] = activeId;
+        // faithfully. GUARD: an id that already belongs to the NEW mode
+        // means both changed in one batch — the tray opening a session of
+        // the other half (App's openSessionFromTray switches the mode and
+        // the id together); the lockstep effect below has already stored
+        // the left half's last id, and writing here would replace it with
+        // a session of the wrong half (switching back would then land on
+        // the welcome screen instead of where the user left off).
+        if (activeId === null || (activeSession && sessionMode(activeSession) === prevMode)) {
+            modeSessionsRef.current[prevMode] = activeId;
+        }
         setPendingBranch(null);
         setPendingDirectory(null);
         // Already sitting on a session of the NEW mode (a session opened

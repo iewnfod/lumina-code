@@ -48,8 +48,9 @@ import {ConnectionProvider, useConnection} from "./backend/connectionContext.tsx
 import {SessionDataProvider, useSessionData} from "./opencode/sessionDataContext.tsx";
 import {ensureSessionSeeded, interruptSessionRun} from "./opencode/useSessionMessages.ts";
 import {useWorktreeDirs} from "./opencode/worktreeSessions.ts";
-import {flatSessionOrder, cycleSessionId} from "./components/sessionGrouping.ts";
+import {flatSessionOrder, cycleSessionId, traySessionRows} from "./components/sessionGrouping.ts";
 import {useKeyboardShortcuts} from "./hooks/useKeyboardShortcuts.ts";
+import {useTraySessions} from "./hooks/useTraySessions.ts";
 import {useAppSurfaces} from "./hooks/useAppSurfaces.ts";
 import {requestComposerFocus} from "./hooks/useComposerFocus.ts";
 import {prefetchSessionActivity} from "./opencode/useSessionActivity.ts";
@@ -392,6 +393,27 @@ function AppBody({
         [api, activeId, busy, cycleOrder, appMode, startNewSession, toggleSettings, setImportOpen, selectSession, settings.open, closeSettings],
     );
     useKeyboardShortcuts(shortcutActions);
+
+    // The SYSTEM TRAY's running-session segment (src-tauri/src/tray.rs +
+    // hooks/useTraySessions.ts): the busy rows in sidebar order go up to
+    // the native menu; an entry's click comes back down as the session to
+    // open. Which daily/dev half that is, is THIS layer's call — the tray
+    // only knows an id.
+    const openSessionFromTray = useCallback((id: string) => {
+        const target = sessionInfos.find((s) => s.id === id);
+        // Deleted meanwhile / not in the whitelist: Rust already showed
+        // the window, there is nothing here to switch to.
+        if (!target) return;
+        // Both updates land in one batch. A session of the OTHER half
+        // switches the mode first — useSessionFlow's mode-switch effect
+        // keeps the left half's memory intact when the active id already
+        // belongs to the new mode (its memory guard), so switching back
+        // still reopens where the user left off. selectSession also
+        // leaves the settings surface, like a sidebar click.
+        if (target.mode !== appMode) setAppMode(target.mode);
+        selectSession(id);
+    }, [sessionInfos, appMode, selectSession]);
+    useTraySessions(traySessionRows(sessionInfos, busyIds), openSessionFromTray);
 
     const placeholderSubtitle = connectionStatus.state === "connecting"
         ? t["Connecting to OpenCode..."]

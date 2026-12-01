@@ -80,7 +80,9 @@ pub fn run() {
             blur::blur_my_shell_probe,
             blur::blur_my_shell_set_whitelist,
             background_effect::background_effect_probe,
-            background_effect::background_effect_apply
+            background_effect::background_effect_apply,
+            #[cfg(desktop)]
+            tray::tray_set_sessions
         ])
         .setup(|app| {
             // The tray is the visible handle while the window is hidden —
