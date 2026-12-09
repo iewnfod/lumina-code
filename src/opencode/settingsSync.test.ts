@@ -17,23 +17,37 @@ import {
     withSyncedPluginValue,
     type ModelVisibilityValue,
 } from "./settingsSync.ts";
+import type {LuminaToolsOptions} from "./toolPluginConfig.ts";
 
 // ---------------------------------------------------------------------------
 // Serialization
 // ---------------------------------------------------------------------------
 
-test("serializeSyncedValue round-trips all four keys", () => {
+test("serializeSyncedValue round-trips every key", () => {
     for (const key of SYNCED_KEYS) {
         const value =
             key === "modelVisibility"
                 ? {disabled: ["openai/gpt-4o"], providers: [["anthropic", ["claude-x"]]]}
                 : key === "sessionPins"
                   ? ["ses_aaa", "ses_bbb"]
-                  : "some value";
+                  : key === "permissionJudgeLevel"
+                    ? "aggressive" // this key only takes a real level
+                    : "some value";
         const wire = serializeSyncedValue(key, value);
         assert.ok(wire !== null);
         assert.deepEqual(parseSyncedValue(key, wire), value);
     }
+});
+
+test("permissionJudgeLevel syncs as one of the two levels", () => {
+    assert.equal(serializeSyncedValue("permissionJudgeLevel", "aggressive"), JSON.stringify("aggressive"));
+    assert.equal(parseSyncedValue("permissionJudgeLevel", JSON.stringify("aggressive")), "aggressive");
+    assert.equal(SYNCED_DEFAULTS.permissionJudgeLevel, JSON.stringify("standard"));
+    // Anything else is malformed — never applied, never uploaded.
+    assert.equal(serializeSyncedValue("permissionJudgeLevel", "yolo"), null);
+    assert.equal(serializeSyncedValue("permissionJudgeLevel", 5), null);
+    assert.equal(parseSyncedValue("permissionJudgeLevel", JSON.stringify("yolo")), null);
+    assert.equal(parseSyncedValue("permissionJudgeLevel", JSON.stringify({level: "aggressive"})), null);
 });
 
 test("serializeSyncedValue rejects malformed shapes", () => {
@@ -80,6 +94,7 @@ const LOCAL = {
     systemPrompt: JSON.stringify("hello"),
     visionModel: JSON.stringify("openai/gpt-4o"),
     permissionJudge: JSON.stringify("deepseek/deepseek-flash"),
+    permissionJudgeLevel: JSON.stringify("aggressive"),
     modelVisibility: JSON.stringify({disabled: ["x/y"], providers: []}),
     sessionPins: JSON.stringify(["ses_a", "ses_b"]),
 };
@@ -198,6 +213,41 @@ test("syncedPluginValueOf reads trimmed values with empty defaults", () => {
     assert.equal(syncedPluginValueOf({}, "visionModel"), "");
     assert.equal(syncedPluginValueOf({systemPrompt: " x "}, "systemPrompt"), "x");
     assert.equal(syncedPluginValueOf({vision: {model: "p/m"}}, "visionModel"), "p/m");
+    // The judge level has a NAMED default, not an empty string.
+    assert.equal(syncedPluginValueOf({}, "permissionJudgeLevel"), "standard");
+    assert.equal(syncedPluginValueOf({permissionJudge: {model: "p/m"}}, "permissionJudgeLevel"), "standard");
+    assert.equal(
+        syncedPluginValueOf({permissionJudge: {model: "p/m", level: "aggressive"}}, "permissionJudgeLevel"),
+        "aggressive",
+    );
+});
+
+test("the judge's two keys land without clobbering each other", () => {
+    const base: LuminaToolsOptions = {permissionJudge: {model: "p/m", level: "aggressive"}};
+    // Landing a LEVEL keeps the model (the other synced key) …
+    assert.deepEqual(withSyncedPluginValue(base, "permissionJudgeLevel", "standard"), {
+        permissionJudge: {model: "p/m"},
+    });
+    // … and landing the MODEL keeps the level.
+    assert.deepEqual(withSyncedPluginValue(base, "permissionJudge", "q/n"), {
+        permissionJudge: {model: "q/n", level: "aggressive"},
+    });
+    // Switching the judge off (empty model) keeps the namespace for a
+    // level that is still set, so re-enabling finds it …
+    assert.deepEqual(withSyncedPluginValue(base, "permissionJudge", ""), {
+        permissionJudge: {level: "aggressive"},
+    });
+    // … and leaves no EMPTY namespace behind when nothing remains.
+    assert.deepEqual(withSyncedPluginValue({permissionJudge: {model: "p/m"}}, "permissionJudge", ""), {});
+    assert.deepEqual(
+        withSyncedPluginValue({permissionJudge: {model: "p/m"}}, "permissionJudgeLevel", "standard"),
+        {permissionJudge: {model: "p/m"}},
+    );
+    // Sibling plugin fields always survive.
+    assert.deepEqual(withSyncedPluginValue({vision: {model: "a/b"}}, "permissionJudgeLevel", "aggressive"), {
+        vision: {model: "a/b"},
+        permissionJudge: {level: "aggressive"},
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -258,6 +308,28 @@ test("pluginOptionIo applyLocal refuses under JSONC / malformed value / skipped 
     assert.equal(await good.applyLocal(JSON.stringify("x")), false);
     const badValue = pluginOptionIo("systemPrompt", () => Promise.resolve(docOf("{}")), async () => ({status: "installed"}));
     assert.equal(await badValue.applyLocal("not json"), false);
+});
+
+test("pluginOptionIo: the level key reads and lands beside the model key", async () => {
+    const stored = JSON.stringify({
+        plugins: [{package: "/cfg/plugins/lumina-tools", options: {permissionJudge: {model: "p/m"}}}],
+    });
+    const read = pluginOptionIo("permissionJudgeLevel", () => Promise.resolve(docOf(stored)), async () => ({status: "installed"}));
+    assert.equal(await read.readLocal(), JSON.stringify("standard"));
+    let ensured: unknown = null;
+    const io = pluginOptionIo(
+        "permissionJudgeLevel",
+        () => Promise.resolve(docOf(stored)),
+        async (options) => {
+            ensured = options;
+            return {status: "installed"};
+        },
+    );
+    assert.equal(await io.applyLocal(JSON.stringify("aggressive")), true);
+    // The MODEL — the other synced key — survived the landing.
+    assert.deepEqual(ensured, {permissionJudge: {model: "p/m", level: "aggressive"}});
+    // A malformed level never lands.
+    assert.equal(await io.applyLocal(JSON.stringify("yolo")), false);
 });
 
 // ---------------------------------------------------------------------------

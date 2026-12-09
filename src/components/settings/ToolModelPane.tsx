@@ -1,6 +1,6 @@
 import {useMemo, useRef, useState, type ReactNode} from "react";
 import {motion} from "framer-motion";
-import {ScanEye, ShieldCheck} from "lucide-react";
+import {ScanEye, ShieldAlert, ShieldCheck} from "lucide-react";
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
@@ -9,9 +9,11 @@ import type {ModelInfo} from "../../backend/types.ts";
 import {whileHoverTap} from "../../lib/motion.ts";
 import {disabledModelKey, useDisabledModels} from "../../hooks/useDisabledModels.ts";
 import {
+    judgeLevelOf,
     luminaToolsPluginPath,
     readLuminaToolsOptions,
     visionCapableModels,
+    type JudgeLevel,
     type LuminaToolsOptions,
 } from "../../opencode/toolPluginConfig.ts";
 import {ensureLuminaToolsPlugin} from "../../opencode/useLuminaTools.ts";
@@ -37,7 +39,9 @@ import {AccentBadge} from "./modelSettingsChrome.tsx";
  * visionModel and permissionJudge follow the user across clients; an
  * older server that rejects the newer key degrades per-key in the sync
  * engine — useSettingsSync — so the established keys never stall). The
- * switch is "on" exactly when a model is selected.
+ * switch is "on" exactly when a model is selected. The judge instance
+ * carries a SECOND switch under it — the high-risk level (the synced
+ * key `permissionJudgeLevel`, the judge's auto-approve threshold).
  */
 export type ToolModelFeature = "vision" | "judge";
 
@@ -51,13 +55,19 @@ const FEATURES: Record<
         filter: (models: ModelInfo[]) => ModelInfo[];
         /** Which plugin option the choice lands in ("" clears it). */
         optionOf: (options: LuminaToolsOptions) => string;
-        withOption: (model: string) => Partial<LuminaToolsOptions>;
+        /** Merge a model choice ("" = off) into the CURRENT options —
+         *  a feature with more than one field (the judge's level) keeps
+         *  the sibling field across the save. */
+        withOption: (model: string, current: LuminaToolsOptions) => Partial<LuminaToolsOptions>;
         /** Marks the synced setting dirty on change (null = not synced). */
         syncedKey: "visionModel" | "permissionJudge" | null;
         /** Shown as a small pill beside the title — features whose
          *  surface is still settling (the judge: shipped fast, several
          *  paths not yet field-tested). */
         experimental?: boolean;
+        /** The feature carries the judge's HIGH-RISK level switch under
+         *  its main switch. */
+        highRiskSwitch?: boolean;
     }
 > = {
     vision: {
@@ -80,9 +90,17 @@ const FEATURES: Record<
         // the ask's blocking path).
         filter: (m) => m,
         optionOf: (o) => o.permissionJudge?.model ?? "",
-        withOption: (model) => ({permissionJudge: model ? {model} : {}}),
+        withOption: (model, current) => {
+            // The level is the OTHER synced key: a model pick (or
+            // switching the judge off) must leave it in place, so
+            // re-enabling finds the user's choice again.
+            const level = current.permissionJudge?.level;
+            const judge = {...(level ? {level} : {}), ...(model ? {model} : {})};
+            return Object.keys(judge).length > 0 ? {permissionJudge: judge} : {};
+        },
         syncedKey: "permissionJudge",
         experimental: true,
+        highRiskSwitch: true,
     },
 };
 
@@ -124,6 +142,9 @@ export default function ToolModelPane({
         [rawConfig, pluginPath],
     );
     const current = spec.optionOf(currentOptions);
+    /** The judge's configured level (only the judge feature carries the
+     *  high-risk switch; reads "standard" everywhere else). */
+    const highRisk = judgeLevelOf(currentOptions);
 
     /** Save a model choice ("" = off) through the shared installer: it
      * re-reads the config fresh, writes the plugin file when it differs
@@ -133,16 +154,15 @@ export default function ToolModelPane({
      * sibling field (vision ↔ judge ↔ the plugin-level systemPrompt)
      * must survive every save. A failure surfaces the error and changes
      * nothing. */
-    const choose = (model: string) => {
+    const save = (next: LuminaToolsOptions, what: string) => {
         if (!api || !target || busy) return;
         if (rawConfig === null) {
             onActionError(t["Failed to load config"]);
             return;
         }
-        if (model !== current && spec.syncedKey) markSettingsSyncDirty(spec.syncedKey);
         setBusy(true);
         onBusyChange(true);
-        ensureLuminaToolsPlugin(api, {...currentOptions, ...spec.withOption(model)})
+        ensureLuminaToolsPlugin(api, next)
             .then((result) => {
                 if (result.status === "skipped" && result.reason === "jsonc") {
                     onActionError(t["The config file uses JSONC (comments) and cannot be edited here. Open it to edit manually."]);
@@ -150,7 +170,7 @@ export default function ToolModelPane({
                     onActionError(`${t["Save failed"]}: ${result.reason}`);
                     logWarn(`lumina-tools save skipped: ${result.reason}`).catch(() => {});
                 } else {
-                    logInfo(`Saved lumina-tools config (${feature}: ${model || "off"}) to ${target.file}`).catch(() => {});
+                    logInfo(`Saved lumina-tools config (${what}) to ${target.file}`).catch(() => {});
                     onActionError(null);
                     onSaved();
                 }
@@ -163,6 +183,24 @@ export default function ToolModelPane({
                 setBusy(false);
                 onBusyChange(false);
             });
+    };
+
+    /** Pick the feature's model ("" = off). */
+    const choose = (model: string) => {
+        if (model !== current && spec.syncedKey) markSettingsSyncDirty(spec.syncedKey);
+        save({...currentOptions, ...spec.withOption(model, currentOptions)}, `${feature}: ${model || "off"}`);
+    };
+
+    /** Flip the judge's high-risk switch: its OWN synced key, so the
+     *  model key's pending state is untouched. "standard" is stored as
+     *  an ABSENT field (absence = standard), like everywhere else. */
+    const setLevel = (level: JudgeLevel) => {
+        if (level === highRisk) return;
+        markSettingsSyncDirty("permissionJudgeLevel");
+        const judge = {...currentOptions.permissionJudge};
+        if (level === "aggressive") judge.level = "aggressive";
+        else delete judge.level;
+        save({...currentOptions, permissionJudge: judge}, `judge level: ${level}`);
     };
 
     if (target?.jsonc) {
@@ -251,6 +289,36 @@ export default function ToolModelPane({
                         onChange={toggle}
                     />
                 </div>
+                {/* The judge's second switch: how WIDE the auto-approve
+                 * threshold is. Disabled while the judge is off (the
+                 * level stays stored, so re-enabling finds it). */}
+                {spec.highRiskSwitch && (
+                    <div className="flex items-start justify-between gap-4 px-0.5 pt-1">
+                        <div className="flex flex-col gap-1 min-w-0">
+                            {/* The same shield family as the main switch's
+                             * ShieldCheck — check → alert marks the wider
+                             * threshold; same size and opacity too. */}
+                            <div className="flex items-center gap-2">
+                                <ShieldAlert size={14} className="shrink-0 opacity-60"/>
+                                <span
+                                    className="text-xs font-medium"
+                                    style={enabled ? undefined : {color: colors.inactiveText}}
+                                >
+                                    {t["High-risk mode"]}
+                                </span>
+                            </div>
+                            <p className="text-2xs leading-relaxed" style={{color: colors.inactiveText}}>
+                                {t["Widen what the AI auto-approves: read-only access and exploration always pass; only clearly destructive, credential-touching or system-level requests still ask you"]}
+                            </p>
+                        </div>
+                        <Switch
+                            checked={highRisk === "aggressive"}
+                            disabled={busy || !enabled}
+                            label={highRisk === "aggressive" ? t["Enabled"] : t["Disabled"]}
+                            onChange={(on) => setLevel(on ? "aggressive" : "standard")}
+                        />
+                    </div>
+                )}
                 {models === null && !modelsFailed && (
                     <p className="text-xs py-1" style={{color: colors.inactiveText}}>{t["Loading..."]}</p>
                 )}

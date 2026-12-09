@@ -46,7 +46,8 @@ interface SessionDataContextValue {
     importSessions: (ids: string[]) => void;
     /** Pending server→user asks across ALL sessions (permission
      *  requests + forms) — a pending ask blocks that session's
-     *  execution server-side. */
+     *  execution server-side. Asks the permission judge is evaluating
+     *  are withheld while held (useSessionRequests). */
     permissions: PermissionRequest[];
     forms: FormRequest[];
     /** Per-session pending count (sidebar badges). */

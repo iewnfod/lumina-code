@@ -34,6 +34,7 @@ export const SYNCED_KEYS = [
   "systemPrompt",
   "visionModel",
   "permissionJudge",
+  "permissionJudgeLevel",
   "modelVisibility",
   "sessionPins",
 ] as const;

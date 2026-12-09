@@ -120,6 +120,8 @@ const enUs = {
     "Recent auto-allows": "Recent auto-allows",
     "Experimental": "Experimental",
     "No auto-allows yet — accesses the AI judge lets through will be listed here": "No auto-allows yet — accesses the AI judge lets through will be listed here",
+    "High-risk mode": "High-risk mode",
+    "Widen what the AI auto-approves: read-only access and exploration always pass; only clearly destructive, credential-touching or system-level requests still ask you": "Widen what the AI auto-approves: read-only access and exploration always pass; only clearly destructive, credential-touching or system-level requests still ask you",
     "Answer required": "Answer required",
     "Type your answer...": "Type your answer...",
     "Previous": "Previous",

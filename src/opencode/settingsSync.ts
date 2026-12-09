@@ -1,9 +1,12 @@
 import {createPersistedStore} from "../lib/persistedStore.ts";
 import type {GlobalConfigTarget} from "./configFiles.ts";
 import {
+    JUDGE_LEVELS,
+    judgeLevelOf,
     luminaToolsPluginPath,
     readLuminaToolsOptions,
     withSystemPrompt,
+    type JudgeLevel,
     type LuminaToolsOptions,
 } from "./toolPluginConfig.ts";
 
@@ -17,11 +20,12 @@ import {
  * theme, fonts, layout — those stay local by design). Two storage
  * families are covered through ONE reconcile model:
  *
- *  - plugin-option keys (systemPrompt / visionModel) live in the global
- *    opencode.json on the machine RUNNING the opencode server — mobile
- *    clients already share the desktop's copy through the frp direct
- *    route, so for them the sync is usually a no-op; the server's
- *    authoritative copy is what carries the value to a SECOND desktop;
+ *  - plugin-option keys (systemPrompt / visionModel / the judge's
+ *    model and level) live in the global opencode.json on the machine
+ *    RUNNING the opencode server — mobile clients already share the
+ *    desktop's copy through the frp direct route, so for them the sync
+ *    is usually a no-op; the server's authoritative copy is what
+ *    carries the value to a SECOND desktop;
  *  - modelVisibility is pure client-local state (useDisabledModels' two
  *    stores) — the server is its ONLY sync path.
  *
@@ -60,9 +64,29 @@ import {
  * (a second desktop's opencode storage holds entirely different ids)
  * is silently ignored — the set lands as-is and the sidebar's ordering
  * only ever matches what it can see. */
-export const SYNCED_KEYS = ["systemPrompt", "visionModel", "permissionJudge", "modelVisibility", "sessionPins"] as const;
+export const SYNCED_KEYS = [
+    "systemPrompt",
+    "visionModel",
+    "permissionJudge",
+    "permissionJudgeLevel",
+    "modelVisibility",
+    "sessionPins",
+] as const;
 
 export type SyncedKey = (typeof SYNCED_KEYS)[number];
+
+/** The keys whose value is a plain string and whose storage is a field
+ *  of the lumina-tools plugin entry's options. The judge's MODEL
+ *  (`permissionJudge`) and LEVEL (`permissionJudgeLevel`, the
+ *  high-risk switch) are two keys on purpose: each is one UI control
+ *  with its own last-write-wins, so one device's model pick can never
+ *  reset the level another device just set — landing either key moves
+ *  only its own field (withSyncedPluginValue). */
+export type PluginSyncKey = "systemPrompt" | "visionModel" | "permissionJudge" | "permissionJudgeLevel";
+
+function isJudgeLevel(value: unknown): value is JudgeLevel {
+    return (JUDGE_LEVELS as readonly unknown[]).includes(value);
+}
 
 /** modelVisibility's value shape — the disabled-model keys
  * (`providerID/modelID`, useDisabledModels' set) PLUS the provider
@@ -80,6 +104,7 @@ export const SYNCED_DEFAULTS: Record<SyncedKey, string> = {
     systemPrompt: JSON.stringify(""),
     visionModel: JSON.stringify(""),
     permissionJudge: JSON.stringify(""),
+    permissionJudgeLevel: JSON.stringify("standard"),
     modelVisibility: JSON.stringify({disabled: [], providers: []} satisfies ModelVisibilityValue),
     sessionPins: JSON.stringify([]),
 };
@@ -88,6 +113,9 @@ export const SYNCED_DEFAULTS: Record<SyncedKey, string> = {
  * shape-checked: null for anything malformed, so a garbage local state
  * never races onto the server. */
 export function serializeSyncedValue(key: SyncedKey, value: unknown): string | null {
+    if (key === "permissionJudgeLevel") {
+        return isJudgeLevel(value) ? JSON.stringify(value) : null;
+    }
     if (key === "systemPrompt" || key === "visionModel" || key === "permissionJudge") {
         return typeof value === "string" ? JSON.stringify(value) : null;
     }
@@ -137,6 +165,9 @@ export function parseSyncedValue(
         parsed = JSON.parse(raw);
     } catch {
         return null;
+    }
+    if (key === "permissionJudgeLevel") {
+        return isJudgeLevel(parsed) ? parsed : null;
     }
     if (key === "systemPrompt" || key === "visionModel" || key === "permissionJudge") {
         return typeof parsed === "string" ? parsed : null;
@@ -335,28 +366,40 @@ export function pluginOptionsFromDoc(
     return readLuminaToolsOptions(doc.text, luminaToolsPluginPath(configDirectory));
 }
 
-/** Read one plugin-option key's local value out of a config document. */
-export function syncedPluginValueOf(
-    options: LuminaToolsOptions,
-    key: "systemPrompt" | "visionModel" | "permissionJudge",
-): string {
+/** Read one plugin-option key's local value out of a config document.
+ *  Empty string = the plain-string keys' "nothing configured"; the
+ *  judge level reads as its NAMED default ("standard"). */
+export function syncedPluginValueOf(options: LuminaToolsOptions, key: PluginSyncKey): string {
     if (key === "systemPrompt") return options.systemPrompt?.trim() ?? "";
     if (key === "permissionJudge") return options.permissionJudge?.model ?? "";
+    if (key === "permissionJudgeLevel") return judgeLevelOf(options);
     return options.vision?.model ?? "";
 }
 
 /** Merge one plugin-option key into a copy of `options` — the single
  * place that keeps the OTHER plugin fields intact (the installer's
- * options argument replaces the stored options wholesale). */
+ * options argument replaces the stored options wholesale). The judge's
+ * model and level share one namespace but are separate synced keys:
+ * each landing moves only ITS field, so the sibling survives. An empty
+ * judge namespace is dropped (absence = off / standard). */
 export function withSyncedPluginValue(
     options: LuminaToolsOptions,
-    key: "systemPrompt" | "visionModel" | "permissionJudge",
+    key: PluginSyncKey,
     value: string,
 ): LuminaToolsOptions {
     if (key === "systemPrompt") return withSystemPrompt(options, value);
     const next: LuminaToolsOptions = {...options};
-    if (key === "permissionJudge") {
-        if (value) next.permissionJudge = {model: value};
+    if (key === "permissionJudge" || key === "permissionJudgeLevel") {
+        const judge: NonNullable<LuminaToolsOptions["permissionJudge"]> = {...next.permissionJudge};
+        if (key === "permissionJudge") {
+            if (value) judge.model = value;
+            else delete judge.model;
+        } else if (value === "aggressive") {
+            judge.level = "aggressive";
+        } else {
+            delete judge.level;
+        }
+        if (Object.keys(judge).length > 0) next.permissionJudge = judge;
         else delete next.permissionJudge;
         return next;
     }
@@ -372,7 +415,7 @@ export function withSyncedPluginValue(
  * because useLuminaTools.ts pulls the plugin source through vite's
  * ?raw — importing it here would break node-testability. */
 export function pluginOptionIo(
-    key: "systemPrompt" | "visionModel" | "permissionJudge",
+    key: PluginSyncKey,
     readDoc: () => Promise<GlobalConfigDoc>,
     ensure: (options: LuminaToolsOptions) => Promise<{status: string}>,
 ): SyncedKeyIo {

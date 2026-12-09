@@ -101,3 +101,14 @@ describe("listSyncedSettings", () => {
     putSyncedSettings(db, u1.id, {permissionJudge: '"deepseek/deepseek-flash"'});
     expect(getSyncedSettings(db, u1.id)).toEqual({permissionJudge: '"deepseek/deepseek-flash"'});
   });
+
+  it("stores the permissionJudgeLevel key beside the model key, each write independent", async () => {
+    const {db, u1} = await setup();
+    putSyncedSettings(db, u1.id, {permissionJudge: '"deepseek/deepseek-flash"'});
+    putSyncedSettings(db, u1.id, {permissionJudgeLevel: '"aggressive"'});
+    // The level write must not touch the model row.
+    expect(getSyncedSettings(db, u1.id)).toEqual({
+      permissionJudge: '"deepseek/deepseek-flash"',
+      permissionJudgeLevel: '"aggressive"',
+    });
+  });

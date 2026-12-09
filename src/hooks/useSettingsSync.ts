@@ -97,6 +97,11 @@ export function useSettingsSync(): void {
                 readDoc,
                 ensure,
             ),
+            permissionJudgeLevel: pluginOptionIo(
+                "permissionJudgeLevel",
+                readDoc,
+                ensure,
+            ),
             modelVisibility: modelVisibilityIo(),
             sessionPins: sessionPinsIo(),
         };

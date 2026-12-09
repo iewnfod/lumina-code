@@ -14,6 +14,7 @@ import Modal from "../ui/Modal.tsx";
  * permissionJudge.ts's auditStore). Rendered as a quiet ENTRY row under
  * the AI 权限评估 pane that opens the list in a MODAL (the pane's
  * model-picker layout stays untouched); the entry carries the count.
+ * Entries allowed under the high-risk level carry a marker.
  */
 export const JudgeAuditHistory = memo(function JudgeAuditHistory() {
     const t = useI18n();
@@ -55,6 +56,17 @@ export const JudgeAuditHistory = memo(function JudgeAuditHistory() {
                                 style={{background: colors.recessedBg}}
                             >
                                 <span className="shrink-0 opacity-60">{formatAuditTime(e.time)}</span>
+                                {/* An allow given under the WIDE threshold
+                                 * is marked, so the trail says how much
+                                 * scrutiny each entry actually got. */}
+                                {e.level === "aggressive" && (
+                                    <span
+                                        className="shrink-0 px-1.5 rounded-full leading-normal"
+                                        style={{background: colors.activeOverlay, color: "var(--color-warning)"}}
+                                    >
+                                        {t["High-risk mode"]}
+                                    </span>
+                                )}
                                 <span className="min-w-0 flex-1">
                                     <span className="break-all">{e.resources.join(", ") || e.action}</span>
                                     {e.reason && <span className="block opacity-60">{e.reason}</span>}

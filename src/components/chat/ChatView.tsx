@@ -34,7 +34,6 @@ import {useGateCards} from "./useGateCards.ts";
 import {useEditLastMessage} from "./useEditLastMessage.ts";
 import {PermissionCard} from "./PermissionCard.tsx";
 import {JudgeAuditRow} from "./JudgeAuditRow.tsx";
-import {useJudgeHeld} from "../../hooks/usePermissionJudge.ts";
 import {groupPermissionRequests, groupReplyPlan} from "./permissionGroups.ts";
 import {useSubagentRequests} from "./useSubagentRequests.ts";
 import type {SessionSubagentRef} from "../../opencode/sessionActivity.ts";
@@ -104,15 +103,14 @@ const ChatView = memo(function ChatView({
         rewriteQueuedOrder,
     } = useSessionTranscript(sessionId);
     const {permissions: pendingPermissions, forms: pendingForms} = usePendingRequests(sessionId);
-    // Asks the permission judge is silently evaluating stay INVISIBLE
-    // (permissionJudge's SILENT-HOLD contract): the card mounts only
-    // when the judge releases the ask back (ask / timeout / failure) —
-    // an allow never surfaces it at all. Memoized with the held set so
+    // Held asks never reach this list (useSessionRequests filters them
+    // ONCE for every consumer — permissionJudge's SILENT-HOLD contract):
+    // a card mounts only when the judge hands the ask back (ask /
+    // timeout / failure); an allow never surfaces it at all. Memoized so
     // the group list keeps its identity across streaming frames.
-    const held = useJudgeHeld();
     const permissionGroups = useMemo(
-        () => groupPermissionRequests(pendingPermissions.filter((p) => !held.has(p.id))),
-        [pendingPermissions, held],
+        () => groupPermissionRequests(pendingPermissions),
+        [pendingPermissions],
     );
     // Subagent children's asks: derived in useSubagentRequests (same
     // collector + identity discipline as the stats panel).

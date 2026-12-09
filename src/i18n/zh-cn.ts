@@ -118,6 +118,8 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "Recent auto-allows": "最近自动放行",
     "Experimental": "实验性",
     "No auto-allows yet — accesses the AI judge lets through will be listed here": "暂无自动放行记录——AI 评估放行的访问会记录在这里",
+    "High-risk mode": "高风险模式",
+    "Widen what the AI auto-approves: read-only access and exploration always pass; only clearly destructive, credential-touching or system-level requests still ask you": "放宽 AI 自动放行的尺度：只读访问与探索一律放行，仅明确破坏数据、涉及凭据或系统级变更的请求仍会询问你",
     "Answer required": "必答",
     "Type your answer...": "输入你的回答...",
     "Previous": "上一个",

@@ -23,6 +23,11 @@ import {peekHeld, subscribeHeld} from "./permissionJudge.ts";
  * live from the bus. Until it is answered, the session's execution is
  * blocked server-side — these cards are the only way forward.
  *
+ * Asks the permission judge is evaluating are WITHHELD from everything
+ * this hook returns while held (permissionJudge's SILENT-HOLD contract):
+ * the returned `permissions` IS the list every card, badge and
+ * notification renders, so the one filter here covers them all.
+ *
  * The plan workflow's pending APPROVAL rides the same badge pipeline
  * (Route A): it is not a wire-level request but a transcript-derived
  * one — the plan_submit executor blocks inside its tool call, so a
@@ -129,6 +134,17 @@ function resolveChildParents(): void {
  *  notification composer uses this to name the conversation a child's
  *  ask belongs to (child sessions are not in the root-only list). */
 export function peekSessionParent(childId: string): string | undefined {
+    return childParents.get(childId);
+}
+
+/** The parent conversation behind a subagent child, for a child that
+ *  may have spawned since the map was last built: refresh FIRST, then
+ *  answer. The permission judge's owner lookup — a child's ask is
+ *  judged under the PARENT conversation's directory and mode, so it
+ *  cannot rely on the map's freshness at ask time (the judge's bus
+ *  handler may run before this module's own, which does the refresh). */
+export function findSessionParent(childId: string): string | undefined {
+    resolveChildParents();
     return childParents.get(childId);
 }
 
@@ -299,12 +315,20 @@ export function useSessionRequests(
         ensurePendingFlagsWiring();
     }, []);
 
-    // Asks the permission judge is silently evaluating are EXCLUDED
-    // from the count while held (permissionJudge's SILENT-HOLD
-    // contract): the sidebar badge and the desktop notification's 0→N
-    // transition fire only when the judge hands the ask back — or
-    // never, when it allows it.
-    const held = useSyncExternalStore(subscribeHeld, peekHeld, peekHeld);
+    // Asks the permission judge is silently evaluating are INVISIBLE
+    // while held (permissionJudge's SILENT-HOLD contract) — here, ONCE,
+    // for every consumer: the cards (ChatView, the subagent cards), the
+    // "waiting on you" shields (SubagentCard, useGateCards) and the
+    // kinds the notification composer reads all get this filtered list,
+    // and pendingCounts is derived from the same list in the same memo
+    // pass — so the sidebar badge and the desktop notification's 0→N
+    // fire only when the judge hands the ask back, never when it
+    // allows it.
+    const held = useHeldIds();
+    const visiblePermissions = useMemo(
+        () => (held.size === 0 ? permissions : permissions.filter((p) => !held.has(p.id))),
+        [permissions, held],
+    );
     const pendingCounts = useMemo(() => {
         const counts = new Map<string, number>();
         const add = (sessionId: string, n: number) => {
@@ -315,8 +339,7 @@ export function useSessionRequests(
         // parent's badge is where the user sees it. The map is refreshed
         // right before these arrays change (resolveChildParents), so the
         // memo's missing dependency on it is safe by construction.
-        for (const p of permissions) {
-            if (held.has(p.id)) continue;
+        for (const p of visiblePermissions) {
             add(p.sessionID, 1);
             const parent = childParents.get(p.sessionID);
             if (parent !== undefined) add(parent, 1);
@@ -330,7 +353,30 @@ export function useSessionRequests(
             add(sid, (flags.plan ? 1 : 0) + (flags.work ? 1 : 0));
         }
         return counts;
-    }, [permissions, forms, pendingFlags, held]);
+    }, [visiblePermissions, forms, pendingFlags]);
 
-    return {permissions, forms, pendingCounts, replyPermission, replyForm, cancelForm};
+    return {permissions: visiblePermissions, forms, pendingCounts, replyPermission, replyForm, cancelForm};
+}
+
+/** The held ask ids as STATE — deliberately not useSyncExternalStore.
+ *  A store-backed subscription schedules a render on the SyncLane,
+ *  which React flushes on its own, BEFORE the DefaultLane update that
+ *  adds or removes the ask in the SAME bus dispatch (react-dom's
+ *  getHighestPriorityLanes returns the sync lanes alone when one is
+ *  pending). That first commit would pair the new held set with the OLD
+ *  list: a released ask still in the list mounts its card for a frame —
+ *  the flash on every auto-allow. Through setState the mirror takes the
+ *  same lane as the list's own update, so the two always commit together. */
+function useHeldIds(): ReadonlySet<string> {
+    const [held, setHeld] = useState<ReadonlySet<string>>(peekHeld);
+    useEffect(() => {
+        // Read once as the subscription starts: a hold marked between
+        // the first render and this effect must not be missed (the
+        // store's snapshot is reference-stable, so an unchanged set
+        // bails out of the setState).
+        const sync = (): void => setHeld(peekHeld());
+        sync();
+        return subscribeHeld(sync);
+    }, []);
+    return held;
 }

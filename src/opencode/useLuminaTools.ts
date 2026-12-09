@@ -82,12 +82,15 @@ async function ensureLuminaToolsPluginLocked(
     // must plant it in the same write).
     const agentMissing = luminaDailyAgentMissing(raw);
     // Stale counts as missing: the judge agent's system text evolves
-    // (the shell guidance landed after the first release), and while
-    // the model is configured an existing-but-old entry must refresh —
-    // the luminaDailyAgentMissing pattern, content-compared.
+    // (the shell guidance landed after the first release) AND follows
+    // the configured level, so while the model is configured an
+    // existing-but-old entry — or one written for the other level —
+    // must refresh: the luminaDailyAgentMissing pattern, content-
+    // compared against the DESIRED options (a level switch must plant
+    // the matching agent in the same write as the option).
     const judgeAgentStale =
         luminaJudgeAgentMissing(raw, desired) ||
-        (Boolean(desired.permissionJudge?.model) && !luminaJudgeAgentCurrent(raw));
+        (Boolean(desired.permissionJudge?.model) && !luminaJudgeAgentCurrent(raw, desired));
     const commandsStale = raw === "" || !managedCommandsCurrent(raw, target.file);
 
     const pluginDir = `${target.directory.replace(/\/+$/, "")}/${LUMINA_TOOLS_PLUGIN_DIR}`;

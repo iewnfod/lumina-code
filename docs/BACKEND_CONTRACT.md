@@ -362,7 +362,7 @@ layer and move behind the adapter in milestone 2 unless noted.
 | 5 | The interrupt does NOT clear the session inbox; parked rows survive the stop | `opencode/sessionRunFence.ts` (the sweep) | milestone 2 — `interruptSession(id, {purgePending})` |
 | 6 | There is no current-branch endpoint, and the branch list interleaves local branches, bare remote names and remote refs | `opencode/gitInfo.ts`, `opencode/useDirectoryBranch.ts` (reads `.git/HEAD`), `gitInfo.shapeBranchList` | milestone 2 — a shaped `{current, local, remote}` |
 | 7 | Session `metadata` is CREATE-ONLY: a PATCH silently drops it | `opencode/sessionRegistry.ts`, `opencode/sessionWhitelistSync.ts` (a shared whitelist file) | product semantics — keep |
-| 8 | A config write takes ~1–2s to hot-reload; asserting right after a write can evaluate against the stale ruleset | `opencode/permissionJudge.ts`, `hooks/usePermissionsPanel.ts` | milestone 2 |
+| 8 | A config write takes ~1–2s to hot-reload; asserting right after a write can evaluate against the stale ruleset | `opencode/permissionJudgeRunner.ts`, `hooks/usePermissionsPanel.ts` | milestone 2 |
 | 9 | Shell commands run through the user's LOGIN SHELL; argv-style arguments are ignored | the five `spawnShell` callers compose dialect-neutral commands | contract rule (§5.6) |
 
 Already absorbed inside the transport and invisible to the domain layer: the
@@ -380,7 +380,7 @@ see. None of it is addressed by milestone 1; milestone 3 is where it goes.
 |---|---|
 | Agent ids: `build`, `plan` | `opencode/planWorkflow.ts`, `opencode/useSessionFlow.ts`, `opencode/notificationTriggers.ts`, `opencode/gateDecisions.ts`, `components/chat/useGateCards.ts`, `components/stats/TodoSection.tsx`, `components/stats/WorkspaceStatsCard.tsx`, `components/composer/ComposerSettingsControls.tsx`, `components/composer/PermissionMenu.tsx`, `hooks/useNotifications.ts` |
 | Agent id: `lumina-daily` (the daily persona, config-defined) | `opencode/appMode.ts`, `opencode/planWorkflow.ts`, `opencode/toolPluginConfig.ts`, `opencode/useSessionFlow.ts`, `components/chat/ChatView.tsx`, `components/chat/useGateCards.ts`, `components/composer/ComposerSettingsControls.tsx`, `components/composer/PermissionMenu.tsx` |
-| Helper agent ids: `lumina-permission-judge`, `lumina-vision` | `opencode/permissionJudge.ts`, `opencode/toolPluginConfig.ts`, `hooks/usePermissionJudge.ts` |
+| Helper agent ids: `lumina-permission-judge`, `lumina-vision` | `opencode/permissionJudgeRunner.ts`, `opencode/toolPluginConfig.ts`, `hooks/usePermissionJudge.ts` |
 | The helper-session marker `{source: "lumina-tools"}` (sidebar-hidden, deleted once idle) | `opencode/sessionRegistry.ts`, `opencode/useSessions.ts`, `opencode/messageStore.ts` |
 | Tool names — display table | `components/chat/toolMeta.ts` (`TOOL_META`: bash, shell, power_shell, edit, apply_patch, patch, write, read, grep, glob, list, todowrite, todoread, webfetch, websearch, question, subagent, task, skill, vision, plan_mode, plan_submit, task_complete, plan_amend, work_submit, write_document, read_document) |
 | Tool names — behavior | `opencode/sessionActivity.ts` (shells, subagents, mutations), `opencode/planWorkflow.ts` (the gate tools), `components/chat/toolDiff.ts` (the patch family), `components/chat/ToolCard.tsx` (markdown-flagged tools) |

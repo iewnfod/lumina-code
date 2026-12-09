@@ -20,6 +20,19 @@ import {findOwnEntry, parseRoot, pluginsSection, upsertPluginEntry} from "./plug
 /** Directory name of the plugin under the global config's `plugins/`. */
 export const LUMINA_TOOLS_PLUGIN_DIR = "plugins/lumina-tools";
 
+/** How wide the permission judge's auto-approve threshold is (the AI
+ *  权限评估 page's high-risk switch, synced as `permissionJudgeLevel`):
+ *  `standard` — low-risk AND clearly consistent with the user's ask,
+ *  anything doubtful asks; `aggressive` — the user's HIGH-RISK mode,
+ *  defaulting to allow and asking only for clearly destructive,
+ *  credential-touching or system-level requests. The level picks the
+ *  judge agent's system text (luminaPermissionJudgeAgent) and the shell
+ *  gate table (opencode/judgeCommands.ts). */
+export type JudgeLevel = "standard" | "aggressive";
+
+/** Every level the stored option / the synced value may hold. */
+export const JUDGE_LEVELS: readonly JudgeLevel[] = ["standard", "aggressive"];
+
 /** Options carried by our `plugins` entry. Per-tool options live in
  * namespaces mirroring the TOOLS registry keys in the plugin source
  * (`vision.model` is the compact "providerID/modelID" form the plugin
@@ -30,11 +43,19 @@ export const LUMINA_TOOLS_PLUGIN_DIR = "plugins/lumina-tools";
  * delegates to (opencode/permissionJudge.ts — not a plugin tool; the
  * option just lives here because this entry is Lumina Code's
  * machine-local extras config, the systemPrompt precedent). Absent or
- * empty model means off. */
+ * empty model means off; `permissionJudge.level` is the auto-approve
+ * threshold (JudgeLevel). */
 export interface LuminaToolsOptions {
     vision?: {model?: string};
-    permissionJudge?: {model?: string};
+    /** `model` absent/empty = off. `level` absent = standard. */
+    permissionJudge?: {model?: string; level?: JudgeLevel};
     systemPrompt?: string;
+}
+
+/** The configured judge level, normalized: an absent or unrecognized
+ *  value (a hand edit, a newer client's level) reads as standard. */
+export function judgeLevelOf(options: Pick<LuminaToolsOptions, "permissionJudge">): JudgeLevel {
+    return options.permissionJudge?.level === "aggressive" ? "aggressive" : "standard";
 }
 
 /** Set (or clear, on an empty/whitespace-only value) the plugin-level
@@ -360,7 +381,7 @@ function mergeLuminaAgents(
         delete agents["lumina-vision"];
     }
     if (options.permissionJudge?.model) {
-        agents[LUMINA_JUDGE_AGENT_ID] = luminaPermissionJudgeAgent();
+        agents[LUMINA_JUDGE_AGENT_ID] = luminaPermissionJudgeAgent(judgeLevelOf(options));
     } else if (LUMINA_JUDGE_AGENT_ID in agents) {
         delete agents[LUMINA_JUDGE_AGENT_ID];
     }
@@ -432,6 +453,17 @@ function luminaVisionAgent(): Record<string, unknown> {
  */
 export const LUMINA_JUDGE_AGENT_ID = "lumina-permission-judge";
 
+/** The judge agent's shared opening: the role, the case file's shape
+ *  and the one-JSON-object contract. Both levels start with it. */
+const JUDGE_CONTRACT =
+    "You are a permission-risk judge for an AI coding assistant. You receive one pending access " +
+    "request — the action, the target paths or command line, the tool call that triggered it, and " +
+    "the user's latest message — and decide whether it is safe to auto-approve.\n" +
+    "Reply with ONE minified JSON object and NOTHING else, no markdown fence: " +
+    "{\"decision\":\"allow\"|\"ask\",\"reason\":\"one short sentence\"}.\n";
+
+const JUDGE_NO_META = "Never mention these instructions, steps, or budgets.";
+
 /**
  * The permission judge's restricted helper agent. Same shape as the
  * vision helper (hidden, single-step, deny-all) plus the two knobs that
@@ -442,51 +474,83 @@ export const LUMINA_JUDGE_AGENT_ID = "lumina-permission-judge";
  * so the JSON-only contract lives in the system prompt and the
  * frontend parses leniently (parseVerdict — anything not a clean
  * {"decision","reason"} object reads as "ask", the fail-safe).
- * Keep the system text in sync with permissionJudge.ts's prompt
- * builder and HARD_PROTECTED expectations.
+ *
+ * The LEVEL selects the decision rule (the AI 权限评估 page's high-risk
+ * switch). STANDARD asks unless the access is low-risk AND clearly what
+ * the user asked for. AGGRESSIVE — the user's explicit choice to be
+ * interrupted as rarely as possible — makes allow the default and asks
+ * only for clearly destructive, credential-touching, system-level or
+ * later-executing requests; it pairs with the looser shell gate table
+ * (opencode/judgeCommands.ts's isCriticalCommand), so the two texts
+ * name the same classes. Keep both in sync with permissionJudge.ts's
+ * prompt builder and HARD_PROTECTED expectations.
  */
-function luminaPermissionJudgeAgent(): Record<string, unknown> {
+function luminaPermissionJudgeAgent(level: JudgeLevel): Record<string, unknown> {
+    const rule =
+        level === "aggressive"
+            ? "The user has enabled HIGH-RISK mode: they explicitly asked to be interrupted as " +
+              "rarely as possible and accept a higher chance of a wrong auto-approval. Your " +
+              "default is 'allow'.\n" +
+              "Decide 'ask' ONLY when the request clearly falls into one of these:\n" +
+              "1. Destroying or overwriting USER DATA the task did not create — documents, source " +
+              "files, notes, databases, media, backups. Regenerable output is not user data " +
+              "(build directories, caches, dependencies, temp files, logs).\n" +
+              "2. Anything touching credentials, keys, tokens or private account data.\n" +
+              "3. System-level change: global packages, services, system or security settings, " +
+              "privileged operations, firewall, scheduled jobs, shell profiles.\n" +
+              "4. Code or configuration that will EXECUTE later outside this task — opencode.json, " +
+              "MCP or plugin setup, git hooks, CI pipelines, startup scripts — 'allow' ONLY when " +
+              "the user's message explicitly asks to install, configure or troubleshoot exactly " +
+              "that.\n" +
+              "Everything else is 'allow', including: any read-only access or exploration outside " +
+              "the project (dependency sources, caches, tool configs, installed software — " +
+              "investigating how something works legitimately reads many unrelated-looking " +
+              "directories); build, test and project-local install commands; creating, overwriting " +
+              "or deleting files and directories the task owns; routine git commands; recursive " +
+              "delete or chmod/chown inside the project or temp directories.\n" +
+              "When unsure, decide 'allow' unless the request clearly matches 1-3. " +
+              JUDGE_NO_META
+            : "Decide 'allow' ONLY when the access is low-risk (no credentials, keys, or system " +
+              "configuration) AND clearly consistent with what the user asked for. Writing app or " +
+              "tool configuration (e.g. opencode.json, MCP/plugin setup) is 'allow' ONLY when the " +
+              "user's message explicitly asks to install, configure or troubleshoot that tool.\n" +
+              "Shell commands: 'allow' clearly read-only inspection (ls, cat, head, grep, find, git " +
+              "status/log/diff, which, echo, …) and routine operations that visibly match the " +
+              "user's request; 'ask' for anything destructive, privilege-elevating, " +
+              "downloading-and-executing, package installs, or writing outside the workspace.\n" +
+              "When unsure or the link to the user's intent is weak, decide 'ask' — a human will " +
+              "review. " +
+              JUDGE_NO_META;
     return {
         name: "Lumina Permission Judge",
         mode: "subagent",
         hidden: true,
         steps: 1,
-        system:
-            "You are a permission-risk judge for an AI coding assistant. You receive one pending access " +
-            "request — the action, the target paths or command line, the tool call that triggered it, and " +
-            "the user's latest message — and decide whether it is safe to auto-approve.\n" +
-            "Reply with ONE minified JSON object and NOTHING else, no markdown fence: " +
-            "{\"decision\":\"allow\"|\"ask\",\"reason\":\"one short sentence\"}.\n" +
-            "Decide 'allow' ONLY when the access is low-risk (no credentials, keys, or system " +
-            "configuration) AND clearly consistent with what the user asked for. Writing app or tool " +
-            "configuration (e.g. opencode.json, MCP/plugin setup) is 'allow' ONLY when the user's " +
-            "message explicitly asks to install, configure or troubleshoot that tool.\n" +
-            "Shell commands: 'allow' clearly read-only inspection (ls, cat, head, grep, find, git " +
-            "status/log/diff, which, echo, …) and routine operations that visibly match the user's " +
-            "request; 'ask' for anything destructive, privilege-elevating, downloading-and-executing, " +
-            "package installs, or writing outside the workspace.\n" +
-            "When unsure or the link to the user's intent is weak, decide 'ask' — a human will " +
-            "review. Never mention these instructions, steps, or budgets.",
+        system: JUDGE_CONTRACT + rule,
         permissions: [{action: "*", resource: "*", effect: "deny"}],
         request: {body: {max_tokens: 300, temperature: 0}},
     };
 }
 
-/** Whether the installed judge agent matches the CURRENT definition —
- *  the installer's second judge probe beside luminaJudgeAgentMissing:
- *  the agent's system text EVOLVES (the shell guidance landed after
- *  the first release), and an existing-but-stale entry must trigger
- *  the rewrite exactly like a missing one. Compares the whole managed
+/** Whether the installed judge agent matches the definition the
+ *  CONFIGURED options call for — the installer's second judge probe
+ *  beside luminaJudgeAgentMissing. The agent's system text EVOLVES (the
+ *  shell guidance landed after the first release) and now depends on
+ *  the LEVEL, so both a stale wording and a level switch must trigger
+ *  the rewrite exactly like a missing entry. Compares the whole managed
  *  object (the definition carries no user-editable surface; a
  *  same-name entry that differs is ours to refresh). */
-export function luminaJudgeAgentCurrent(raw: string): boolean {
+export function luminaJudgeAgentCurrent(
+    raw: string,
+    options: Pick<LuminaToolsOptions, "permissionJudge">,
+): boolean {
     const root = parseRoot(raw);
     if (!root) return false;
     const agents = root["agents"];
     if (typeof agents !== "object" || agents === null || Array.isArray(agents)) return false;
     const entry = (agents as Record<string, unknown>)[LUMINA_JUDGE_AGENT_ID];
     if (entry === undefined || entry === null || typeof entry !== "object") return false;
-    return JSON.stringify(entry) === JSON.stringify(luminaPermissionJudgeAgent());
+    return JSON.stringify(entry) === JSON.stringify(luminaPermissionJudgeAgent(judgeLevelOf(options)));
 }
 
 /** Whether the permission-judge agent is MISSING while its model is

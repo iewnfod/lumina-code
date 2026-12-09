@@ -35,6 +35,13 @@ import {useNotificationSettings} from "./useNotificationMode.ts";
  *   permission asks, AI questions, the plan workflow's two gates — the
  *   same pipeline the sidebar badge reads).
  *
+ * The permission judge's silent hold rides that same pipeline instead
+ * of a rule of its own: an ask under judgment is absent from
+ * pendingCounts (useSessionRequests), so its ARRIVAL is not a 0 → N
+ * edge. The count moves only when the judge hands the ask back — its
+ * card and this notification then appear together — and never when the
+ * judge allows it.
+ *
  * Only ROOT sessions notify: execution events fire for subagent children
  * and the tools plugin's helper sessions too, which would ping on every
  * internal step. The focus mute and the three-tier mode are applied per

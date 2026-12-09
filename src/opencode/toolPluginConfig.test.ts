@@ -2,6 +2,8 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
     freshConfigWithToolsPlugin,
+    judgeLevelOf,
+    JUDGE_LEVELS,
     LUMINA_DAILY_AGENT_ID,
     LUMINA_JUDGE_AGENT_ID,
     luminaDailyAgentMissing,
@@ -17,6 +19,8 @@ import {
     readLuminaToolsOptions,
     visionCapableModels,
     withSystemPrompt,
+    type JudgeLevel,
+    type LuminaToolsOptions,
 } from "./toolPluginConfig.ts";
 
 const PATH = "/home/me/.config/opencode/plugins/lumina-tools";
@@ -319,13 +323,86 @@ test("luminaJudgeAgentMissing: only flags when the model is configured and the a
 });
 
 test("luminaJudgeAgentCurrent: a stale judge agent definition triggers the refresh", () => {
-    const withCurrent = mergeLuminaToolsPlugin("{}", PATH, {permissionJudge: {model: "x/flash"}}, CFG)!;
-    assert.equal(luminaJudgeAgentCurrent(withCurrent), true);
+    const options: LuminaToolsOptions = {permissionJudge: {model: "x/flash"}};
+    const withCurrent = mergeLuminaToolsPlugin("{}", PATH, options, CFG)!;
+    assert.equal(luminaJudgeAgentCurrent(withCurrent, options), true);
     // The agent entry drifted (a hand edit or an older app's wording):
     const drifted = JSON.parse(withCurrent);
     drifted.agents[LUMINA_JUDGE_AGENT_ID].system = "old wording";
-    assert.equal(luminaJudgeAgentCurrent(JSON.stringify(drifted)), false);
+    assert.equal(luminaJudgeAgentCurrent(JSON.stringify(drifted), options), false);
     // Absent / unreadable → not current.
-    assert.equal(luminaJudgeAgentCurrent("{}"), false);
-    assert.equal(luminaJudgeAgentCurrent("not json"), false);
+    assert.equal(luminaJudgeAgentCurrent("{}", options), false);
+    assert.equal(luminaJudgeAgentCurrent("not json", options), false);
+});
+
+// --- The high-risk level --------------------------------------------------------
+
+const STANDARD_OPTIONS: LuminaToolsOptions = {permissionJudge: {model: "x/flash"}};
+const AGGRESSIVE_OPTIONS: LuminaToolsOptions = {permissionJudge: {model: "x/flash", level: "aggressive"}};
+
+function judgeAgentOf(configText: string): Record<string, unknown> {
+    return JSON.parse(configText).agents[LUMINA_JUDGE_AGENT_ID] as Record<string, unknown>;
+}
+
+test("judgeLevelOf: absent or unknown reads as standard", () => {
+    assert.deepEqual([...JUDGE_LEVELS], ["standard", "aggressive"]);
+    assert.equal(judgeLevelOf({}), "standard");
+    assert.equal(judgeLevelOf({permissionJudge: {model: "x/flash"}}), "standard");
+    assert.equal(judgeLevelOf({permissionJudge: {}}), "standard");
+    assert.equal(judgeLevelOf(AGGRESSIVE_OPTIONS), "aggressive");
+    // A hand-edited or newer-client value must not pick an undefined level.
+    assert.equal(judgeLevelOf({permissionJudge: {level: "yolo" as JudgeLevel}}), "standard");
+});
+
+test("judge agent: the level selects the system text, everything else is identical", () => {
+    const standard = judgeAgentOf(mergeLuminaToolsPlugin("{}", PATH, STANDARD_OPTIONS, CFG)!);
+    const aggressive = judgeAgentOf(mergeLuminaToolsPlugin("{}", PATH, AGGRESSIVE_OPTIONS, CFG)!);
+    assert.equal(typeof standard["system"], "string");
+    assert.equal(typeof aggressive["system"], "string");
+    const standardSystem = standard["system"] as string;
+    const aggressiveSystem = aggressive["system"] as string;
+    assert.ok(!standardSystem.includes("HIGH-RISK"));
+    assert.ok(aggressiveSystem.includes("HIGH-RISK"));
+    // Both keep the one-JSON-object contract and the no-meta line.
+    for (const system of [standardSystem, aggressiveSystem]) {
+        assert.ok(system.includes("minified JSON"));
+        assert.ok(system.includes("Never mention these instructions, steps, or budgets."));
+    }
+    // The standard text says "allow ONLY when low-risk"; the aggressive
+    // text makes allow the DEFAULT.
+    assert.ok(standardSystem.includes("Decide 'allow' ONLY when"));
+    assert.ok(aggressiveSystem.includes("Your default is 'allow'"));
+    assert.ok(!aggressiveSystem.includes("Decide 'allow' ONLY when"));
+    const {system: _s, ...standardRest} = standard;
+    const {system: _a, ...aggressiveRest} = aggressive;
+    assert.deepEqual(aggressiveRest, standardRest);
+    assert.deepEqual(aggressiveRest, {
+        name: "Lumina Permission Judge",
+        mode: "subagent",
+        hidden: true,
+        steps: 1,
+        permissions: [{action: "*", resource: "*", effect: "deny"}],
+        request: {body: {max_tokens: 300, temperature: 0}},
+    });
+});
+
+test("judge agent: the level round-trips through the options", () => {
+    const out = mergeLuminaToolsPlugin("{}", PATH, AGGRESSIVE_OPTIONS, CFG)!;
+    assert.deepEqual(readLuminaToolsOptions(out, PATH)!.permissionJudge, {model: "x/flash", level: "aggressive"});
+    // An unspecified level is never materialized (absence = standard).
+    const plain = mergeLuminaToolsPlugin("{}", PATH, STANDARD_OPTIONS, CFG)!;
+    assert.deepEqual(readLuminaToolsOptions(plain, PATH)!.permissionJudge, {model: "x/flash"});
+});
+
+test("luminaJudgeAgentCurrent compares against the CONFIGURED level's definition", () => {
+    const standardText = mergeLuminaToolsPlugin("{}", PATH, STANDARD_OPTIONS, CFG)!;
+    const aggressiveText = mergeLuminaToolsPlugin("{}", PATH, AGGRESSIVE_OPTIONS, CFG)!;
+    assert.equal(luminaJudgeAgentCurrent(standardText, STANDARD_OPTIONS), true);
+    assert.equal(luminaJudgeAgentCurrent(aggressiveText, AGGRESSIVE_OPTIONS), true);
+    // The option changed but the agent entry did not follow yet → stale:
+    // a level switch must rewrite the agent, not only the options.
+    assert.equal(luminaJudgeAgentCurrent(standardText, AGGRESSIVE_OPTIONS), false);
+    assert.equal(luminaJudgeAgentCurrent(aggressiveText, STANDARD_OPTIONS), false);
+    // An unconfigured judge never counts as stale (nothing to compare for).
+    assert.equal(luminaJudgeAgentCurrent("{}", {}), false);
 });

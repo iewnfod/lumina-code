@@ -16,7 +16,9 @@ import type {
  * child's first ask can arrive, so this derivation is never late. Same
  * collector + identity discipline as the stats panel
  * (useSessionActivity re-runs it per frame too). Extracted from
- * ChatView's inline memos.
+ * ChatView's inline memos. `allPermissions` is the context's list, which
+ * already withholds asks the permission judge is evaluating — a child's
+ * ask under judgment gets no card here either.
  */
 export function useSubagentRequests(
     messages: readonly ChatMessage[],

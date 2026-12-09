@@ -845,7 +845,13 @@ src/
 │   │                      #   engine: hooks/useSettingsSync.ts). The
 │   │                      #   settings that follow the USER across devices
 │   │                      #   (SYNCED_KEYS whitelist: systemPrompt +
-│   │                      #   visionModel + permissionJudge — the global
+│   │                      #   visionModel + the judge's two keys —
+│   │                      #   permissionJudge (model) and
+│   │                      #   permissionJudgeLevel (the high-risk
+│   │                      #   threshold; absent = "standard"), two keys
+│   │                      #   on ONE plugin namespace, each landing only
+│   │                      #   its own field so neither resets the other —
+│   │                      #   the global
 │   │                      #   opencode.json's plugin options; modelVisibility, the
 │   │                      #   disabled-models/disabled-providers pair as
 │   │                      #   ONE key so a provider toggle's double write
@@ -1040,16 +1046,26 @@ src/
 │   │                      #   Current is the installer's stale-template
 │   │                      #   probe. + the vision-capable
 │   │                      #   model filter. ALSO the PERMISSION JUDGE's
-│   │                      #   option (permissionJudge.model — the
+│   │                      #   options (permissionJudge.model — the
 │   │                      #   frontend judge's selected model, NOT a
-│   │                      #   plugin tool; systemPrompt precedent) and
+│   │                      #   plugin tool; systemPrompt precedent — and
+│   │                      #   permissionJudge.level, JudgeLevel: the
+│   │                      #   high-risk auto-approve threshold, absent =
+│   │                      #   standard, judgeLevelOf normalizes) and
 │   │                      #   its restricted helper agent
 │   │                      #   lumina-permission-judge (planted while the
 │   │                      #   model is configured: hidden, steps:1,
 │   │                      #   deny-all, request.body {max_tokens:300,
 │   │                      #   temperature:0} — the per-agent request
 │   │                      #   override is a spike-verified v2.0.11
-│   │                      #   field; luminaJudgeAgentMissing is the
+│   │                      #   field; its SYSTEM TEXT follows the level —
+│   │                      #   standard asks unless low-risk AND clearly
+│   │                      #   what the user asked, aggressive makes allow
+│   │                      #   the default — so luminaJudgeAgentCurrent
+│   │                      #   compares against the configured level's
+│   │                      #   definition: a level switch rewrites the
+│   │                      #   agent like a stale one;
+│   │                      #   luminaJudgeAgentMissing is the
 │   │                      #   installer's upgrade probe; the definition
 │   │                      #   carries no `model` — the frontend pins it
 │   │                      #   per call — see permissionJudge.ts).
@@ -1386,10 +1402,9 @@ src/
 │   │                      #   shell's resources ARE the command line,
 │   │                      #   observed live as action "shell" /
 │   │                      #   HARD_PROTECTED credential paths no verdict
-│   │                      #   may ever allow / DANGEROUS_COMMAND table
-│   │                      #   (sudo, rm -rf, dd, curl|sh, block
-│   │                      #   devices… never auto-allowed, never even
-│   │                      #   judged) / verdict cache) → async
+│   │                      #   may ever allow / the level's SHELL table
+│   │                      #   (judgeCommands.ts — never auto-allowed,
+│   │                      #   never even judged) / verdict cache) → async
 │   │                      #   directory-mode check (balanced ONLY — a
 │   │                      #   strict user chose "ask me for everything")
 │   │                      #   → ONE model call through a transient
@@ -1410,22 +1425,96 @@ src/
 │   │                      #   extracts one flat JSON {decision, reason},
 │   │                      #   ANYTHING malformed reading as "ask" (the
 │   │                      #   fail-safe that makes a misbehaving judge
-│   │                      #   model harmless). SILENT HOLD: while a
-│   │                      #   judgment runs the ask is INVISIBLE — the card never mounts (ChatView
-│   │                      #   filters held ids) and the badge / desktop notification stay quiet
-│   │                      #   (useSessionRequests filters them out of pendingCounts, so the
-│   │                      #   notification's 0→N fires only when the judge hands the ask BACK);
-│   │                      #   allow → reply "once" (NEVER a saved rule) and the ask never surfaces —
-│   │                      #   a 5s transient audit line (JudgeAuditRow, ChatView) previews it, the
-│   │                      #   PERSISTED audit store (50 entries, createPersistedStore — survives
-│   │                      #   restarts) is queried in the AI 权限评估 settings page
-│   │                      #   (JudgeAuditHistory), and the log carries the authoritative line; ask / timeout /
-│   │                      #   failure release the hold and the card appears THEN (the 10s
-│   │                      #   JUDGE_TIMEOUT_MS bounds the silent window; every skip logs its reason;
-│   │                      #   the hold auto-lifts past its ceiling so a lost event can never suppress
-│   │                      #   an ask forever). A 5-min signature cache (permissionGroups'
-│   │                      #   composition) collapses re-asserted identical dirs into one call.
+│   │                      #   model harmless). SILENT HOLD: an ask the
+│   │                      #   judge is going to look at is INVISIBLE
+│   │                      #   from the instant it arrives — no card, no
+│   │                      #   sidebar badge, no desktop notification —
+│   │                      #   and an allowed one never becomes visible.
+│   │                      #   markHeld/releaseHeld (this module's store)
+│   │                      #   are CALLED by permissionJudgeRunner.ts,
+│   │                      #   which owns the timing; useSessionRequests
+│   │                      #   mirrors the store as STATE in the same
+│   │                      #   lane as its request list and returns only
+│   │                      #   the non-held asks (ONE filter for every
+│   │                      #   consumer); allow → reply "once" (NEVER a
+│   │                      #   saved rule) — a 5s transient audit line
+│   │                      #   (JudgeAuditRow, ChatView) previews it, the
+│   │                      #   PERSISTED audit store (50 entries,
+│   │                      #   createPersistedStore — survives restarts;
+│   │                      #   each entry carries the level that allowed)
+│   │                      #   is queried in the AI 权限评估 settings
+│   │                      #   page (JudgeAuditHistory), and the log
+│   │                      #   carries the authoritative line; the belt-
+│   │                      #   and-braces auto-release (JUDGE_TIMEOUT_MS +
+│   │                      #   5s, re-armed by every markHeld) lifts a
+│   │                      #   hold whose event was lost. The 5-min
+│   │                      #   verdict cache is keyed by signatureOf =
+│   │                      #   action + resources + the triggering tool's
+│   │                      #   NAME (a read's allow is never replayed for
+│   │                      #   a write on the same directory); the shell
+│   │                      #   table behind cheapGate depends on the
+│   │                      #   LEVEL (toolPluginConfig's JudgeLevel —
+│   │                      #   judgeCommands.ts). Also hosts
+│   │                      #   createJudgeScheduler, the keyed concurrency
+│   │                      #   limiter the runner queues under.
 │   │                      #   node-tested.
+│   ├── judgeCommands.ts  # The judge's SHELL-command risk tables (pure,
+│   │                      #   node-tested). isDangerousCommand — the
+│   │                      #   STANDARD level's literal, over-matching
+│   │                      #   table (a hit ANYWHERE in the text stays off
+│   │                      #   the model; over-matching only costs a
+│   │                      #   card). isCriticalCommand — the AGGRESSIVE
+│   │                      #   level's: escalation, format tools, block
+│   │                      #   devices and pipe-to-shell anywhere in the
+│   │                      #   text, the rest only in COMMAND POSITION
+│   │                      #   (shellSimpleCommands + wrapper stripping,
+│   │                      #   NO quote parsing — over-splitting errs
+│   │                      #   toward "more critical"), `systemctl` only
+│   │                      #   outside its read-only subcommands, and
+│   │                      #   recursive rm/chmod/chown only on a BROAD
+│   │                      #   target (the root, home, current or parent
+│   │                      #   directory). The triggering tool call's JSON
+│   │                      #   `command` field is analyzed too (the wire
+│   │                      #   sometimes carries only a command PREFIX as
+│   │                      #   the resource).
+│   ├── permissionJudgeRunner.ts # The judge's ORCHESTRATION —
+│   │                      #   dependency-injected (api, bus, config,
+│   │                      #   session list, transcripts, child→parent
+│   │                      #   lookup, log), no React: createJudgeRunner
+│   │                      #   (deps) → {onAsked, onReplied,
+│   │                      #   invalidateModes, drain};
+│   │                      #   hooks/usePermissionJudge.ts is its thin
+│   │                      #   wiring (mounted beside useSessionRequests
+│   │                      #   in SessionDataProvider). THE HOLD'S TIMING:
+│   │                      #   onAsked marks it SYNCHRONOUSLY, before the
+│   │                      #   first await — the same bus dispatch in
+│   │                      #   which the ask joins the list (marking it
+│   │                      #   after the async directory-mode read left
+│   │                      #   one fs/read round trip in which the card
+│   │                      #   mounted and the notification fired); an
+│   │                      #   ALLOW is released by the permission.replied
+│   │                      #   EVENT alone, the dispatch that also removes
+│   │                      #   the ask from the list (releasing on the
+│   │                      #   reply's HTTP response flashed the card
+│   │                      #   while the removal was still in flight);
+│   │                      #   every other exit releases in the runner
+│   │                      #   (not judged / ask / timeout / failure).
+│   │                      #   ORDER INSTEAD OF CARDS: asks beyond
+│   │                      #   JUDGE_MAX_CONCURRENT queue under their
+│   │                      #   signature (held) instead of surfacing
+│   │                      #   un-judged; same-signature jobs never
+│   │                      #   overlap, so a burst on one directory costs
+│   │                      #   ONE model call. An UNRESOLVED tool call
+│   │                      #   replays only a cached ask, or an allow
+│   │                      #   younger than 5s (the wave it queued with).
+│   │                      #   SUBAGENT CHILDREN: an ask from a session
+│   │                      #   outside the root-only list is judged under
+│   │                      #   the PARENT conversation's directory, mode
+│   │                      #   and intent (findSessionParent), its tool
+│   │                      #   call pulled from the child's newest message
+│   │                      #   page once. node-tested end to end (fake
+│   │                      #   backend + bus: the hold, the queue, every
+│   │                      #   release path).
 │   ├── projectPermissions.ts # The permission mode's PROJECT-CONFIG half
 │   │                      #   (pure planning + api-bound runner, node-
 │   │                      #   tested with a fake fs): locate the
@@ -1943,7 +2032,26 @@ src/
 │   │                      #   exports peekGateFlags (the plan/work flags'
 │   │                      #   read-only peek — the notification composer
 │   │                      #   asks WHICH attention kind appeared;
-│   │                      #   pendingCounts only carries counts).
+│   │                      #   pendingCounts only carries counts; also
+│   │                      #   findSessionParent — refresh + one-child
+│   │                      #   lookup, the permission judge's owner
+│   │                      #   resolution). THE JUDGE'S SILENT HOLD rides
+│   │                      #   this hook: the returned `permissions` is
+│   │                      #   the VISIBLE list (held asks withheld) and
+│   │                      #   pendingCounts derives from it — one filter
+│   │                      #   for every card, badge and notification. The
+│   │                      #   held set is mirrored as STATE (useHeldIds),
+│   │                      #   not useSyncExternalStore: a store
+│   │                      #   subscription renders on the SyncLane, which
+│   │                      #   react-dom flushes alone, before the
+│   │                      #   DefaultLane update that adds/removes the
+│   │                      #   ask in the same bus dispatch — that commit
+│   │                      #   pairs the new held set with the OLD list (a
+│   │                      #   released ask still listed = its card mounts
+│   │                      #   for a frame, the flash on every auto-allow);
+│   │                      #   as state it takes the list's own lane, so
+│   │                      #   the two always commit together (the hold's
+│   │                      #   timing: permissionJudgeRunner.ts).
 │   │                      #   The optimistic reply/cancel settle is 404-TOLERANT:
 │   │                      #   the server's reject/always replies CASCADE over the
 │   │                      #   session's other pending asks (and grouped identical
@@ -2618,7 +2726,14 @@ src/
 │   │                      #   attention rides pendingCounts' 0→N
 │   │                      #   transitions (first snapshot = baseline, so
 │   │                      #   connect-time seeds never replay), kinds from
-│   │                      #   permissions/forms + peekGateFlags. Sending =
+│   │                      #   permissions/forms + peekGateFlags. The
+│   │                      #   permission judge's silent hold needs NO rule
+│   │                      #   here: an ask under judgment is absent from
+│   │                      #   pendingCounts (useSessionRequests), so its
+│   │                      #   arrival is not a 0→N edge — the count moves
+│   │                      #   only when the judge hands the ask BACK (its
+│   │                      #   card and this notification appear together),
+│   │                      #   never when the judge allows it. Sending =
 │   │                      #   @tauri-apps/plugin-notification with one
 │   │                      #   OS-permission resolution per run (denied
 │   │                      #   latches with a warn; transient failures
@@ -3415,7 +3530,10 @@ src/
     │   │                  #   groups + forms, keyed by child id) derived for the
     │   │                  #   conversation surface — extracted from ChatView's
     │   │                  #   inline memos; same collector + identity discipline
-    │   │                  #   as the stats panel.
+    │   │                  #   as the stats panel. Reads the context's
+    │   │                  #   permission list, which already withholds asks
+    │   │                  #   the permission judge is evaluating — a child's
+    │   │                  #   ask under judgment gets no card here either.
     │   ├── RunFooter.tsx + runFooters.ts # Per-turn summary footer (pure collector in
     │   │                  #   runFooters.ts — node-testable; the footer
     │   │                  #   info carries the run's opening userMessageId).
@@ -4349,7 +4467,17 @@ src/
     │                      #   itself now SKIPS unknown keys). Both save
     │                      #   through the
     │                      #   shared installer, options spread-first so
-    │                      #   sibling fields survive. The ToolsTab file
+    │                      #   sibling fields survive — withOption receives
+    │                      #   the CURRENT options, the judge namespace
+    │                      #   holding a second field. The judge instance
+    │                      #   carries a SECOND switch under its main one:
+    │                      #   高风险模式 (FEATURES.highRiskSwitch), the
+    │                      #   threshold the judge auto-approves under
+    │                      #   (permissionJudge.level → the agent's system
+    │                      #   text + judgeCommands' shell table) — its OWN
+    │                      #   synced key (permissionJudgeLevel), disabled
+    │                      #   while the judge is off, the stored level kept
+    │                      #   across off/on. The ToolsTab file
     │                      #   it replaces is DELETED.
     ├── ProviderDetail.tsx # One OFFICIAL provider's detail page (the
     │                      #   provider-nav redesign): header (avatar +

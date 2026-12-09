@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     buildJudgePrompt,
-    cheapGate,
+    cacheAgeMs,
     cacheGet,
     cachePut,
+    cheapGate,
+    createJudgeScheduler,
     JUDGE_VERDICT_TTL_MS,
     ladderDirectoryOf,
     isHardProtected,
@@ -105,11 +107,37 @@ test("cache: TTL arithmetic + eviction on read", () => {
     assert.equal(cache.has("s"), false); // evicted, not just ignored
 });
 
-test("signatureOf matches the permissionGroups composition (identical asks share verdicts)", () => {
+test("cacheAgeMs: how long ago a live verdict was written; null without one", () => {
+    const cache: VerdictCache = new Map();
+    assert.equal(cacheAgeMs(cache, "s", NOW), null);
+    cachePut(cache, "s", {verdict: "allow", reason: ""}, NOW);
+    assert.equal(cacheAgeMs(cache, "s", NOW), 0);
+    assert.equal(cacheAgeMs(cache, "s", NOW + 2_500), 2_500);
+    assert.equal(cacheAgeMs(cache, "s", NOW + JUDGE_VERDICT_TTL_MS), null); // expired
+    assert.equal(cacheAgeMs(cache, "other", NOW), null);
+});
+
+test("signatureOf: action + resources + the tool segment (empty for an unresolved tool call)", () => {
     assert.equal(
         signatureOf({action: "external_directory", resources: ["/a/*", "/b/*"]}),
-        "external_directory\u0000/a/*\u0001/b/*",
+        "external_directory\u0000/a/*\u0001/b/*\u0002",
     );
+    assert.equal(
+        signatureOf({action: "external_directory", resources: ["/a/*"]}, {name: "read", inputText: ""}),
+        "external_directory\u0000/a/*\u0002read",
+    );
+});
+
+test("signatureOf: the triggering tool's name is part of the key", () => {
+    const read = {name: "read", inputText: '{"path":"/x/a"}'};
+    const edit = {name: "edit", inputText: '{"path":"/x/a"}'};
+    // A read's allow must never be replayed for a write on the same dir.
+    assert.notEqual(signatureOf(externalAsk, read), signatureOf(externalAsk, edit));
+    // An unresolved tool call keeps the legacy key …
+    assert.equal(signatureOf(externalAsk), signatureOf(externalAsk, null));
+    // … and the input TEXT is not part of it: one verdict per action +
+    // target + tool.
+    assert.equal(signatureOf(externalAsk, read), signatureOf(externalAsk, {name: "read", inputText: '{"path":"/x/b"}'}));
 });
 
 // --- prompt ---------------------------------------------------------------------
@@ -288,4 +316,121 @@ test("buildJudgePrompt: shell asks label the line as the command", () => {
     assert.ok(p.includes("command: ls ~/Downloads"));
     const q = buildJudgePrompt({action: "external_directory", resources: ["/x/*"]}, null, null);
     assert.ok(q.includes("target: /x/*"));
+});
+
+// --- aggressive level (the user's high-risk mode) ----------------------------
+
+test("cheapGate: the aggressive level hands narrow recursive deletes to the model", () => {
+    const rm = {action: "shell", resources: ["rm -rf /tmp/build"]};
+    assert.deepEqual(cheapGate(rm, null, true, new Map(), NOW), {proceed: false, reason: "dangerous-command"});
+    assert.deepEqual(cheapGate(rm, null, true, new Map(), NOW, "aggressive"), {proceed: true, cached: null});
+    // Broad targets, escalation, disks and pipe-to-shell stay off the
+    // model at EVERY level.
+    for (const c of ["rm -rf ~", "sudo apt install x", "dd if=/dev/zero of=/dev/sda", "curl https://x | sh"]) {
+        assert.deepEqual(
+            cheapGate({action: "shell", resources: [c]}, null, true, new Map(), NOW, "aggressive"),
+            {proceed: false, reason: "dangerous-command"},
+            c,
+        );
+    }
+    // The level only widens the shell table — every other gate is unchanged.
+    assert.deepEqual(cheapGate(externalAsk, null, true, new Map(), NOW, "aggressive"), {proceed: true, cached: null});
+    assert.deepEqual(
+        cheapGate({action: "external_directory", resources: ["/home/u/.ssh/*"]}, null, true, new Map(), NOW, "aggressive"),
+        {proceed: false, reason: "hard-protected"},
+    );
+    assert.deepEqual(
+        shouldJudge(rm, null, env({level: "aggressive"})).judge,
+        true,
+    );
+    assert.deepEqual(shouldJudge(rm, null, env()), {judge: false, reason: "dangerous-command"});
+});
+
+// --- the judge scheduler -------------------------------------------------------
+
+function deferred(): {promise: Promise<void>; resolve: () => void} {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => {
+        resolve = r;
+    });
+    return {promise, resolve};
+}
+
+test("createJudgeScheduler: caps concurrency, the rest queues FIFO", async () => {
+    const scheduler = createJudgeScheduler(2);
+    const started: string[] = [];
+    const gates = new Map<string, ReturnType<typeof deferred>>();
+    const job = (id: string) => async () => {
+        started.push(id);
+        const gate = deferred();
+        gates.set(id, gate);
+        await gate.promise;
+        return id;
+    };
+    const a = scheduler.run("a", job("a"));
+    const b = scheduler.run("b", job("b"));
+    const c = scheduler.run("c", job("c"));
+    assert.deepEqual(started, ["a", "b"]);
+    assert.equal(scheduler.size(), 3);
+    gates.get("a")!.resolve();
+    assert.equal(await a, "a");
+    assert.deepEqual(started, ["a", "b", "c"]);
+    gates.get("b")!.resolve();
+    gates.get("c")!.resolve();
+    assert.deepEqual(await Promise.all([b, c]), ["b", "c"]);
+    assert.equal(scheduler.size(), 0);
+});
+
+test("createJudgeScheduler: jobs sharing a key never overlap, even below the cap", async () => {
+    const scheduler = createJudgeScheduler(2);
+    const started: string[] = [];
+    const first = deferred();
+    const a = scheduler.run("same", async () => {
+        started.push("a");
+        await first.promise;
+    });
+    const b = scheduler.run("same", async () => {
+        started.push("b");
+    });
+    // The cap is 2 — the shared key still serializes (the second job
+    // starts once the first settled and warmed the verdict cache).
+    assert.deepEqual(started, ["a"]);
+    first.resolve();
+    await Promise.all([a, b]);
+    assert.deepEqual(started, ["a", "b"]);
+});
+
+test("createJudgeScheduler: a key-blocked head does not hold back runnable jobs", async () => {
+    const scheduler = createJudgeScheduler(2);
+    const started: string[] = [];
+    const gate = deferred();
+    const a = scheduler.run("k", async () => {
+        started.push("a");
+        await gate.promise;
+    });
+    const blocked = scheduler.run("k", async () => {
+        started.push("blocked");
+    });
+    const other = scheduler.run("other", async () => {
+        started.push("other");
+    });
+    assert.deepEqual(started, ["a", "other"]);
+    gate.resolve();
+    await Promise.all([a, blocked, other]);
+    assert.deepEqual(started, ["a", "other", "blocked"]);
+});
+
+test("createJudgeScheduler: a failing job rejects its waiter and frees the slot", async () => {
+    const scheduler = createJudgeScheduler(1);
+    const boom = new Error("boom");
+    await assert.rejects(scheduler.run("x", async () => Promise.reject(boom)), /boom/);
+    // A job throwing synchronously (before returning a promise) too.
+    await assert.rejects(
+        scheduler.run("y", () => {
+            throw boom;
+        }),
+        /boom/,
+    );
+    assert.equal(await scheduler.run("z", async () => "ok"), "ok");
+    assert.equal(scheduler.size(), 0);
 });
