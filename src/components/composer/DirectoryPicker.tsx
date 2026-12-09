@@ -120,7 +120,8 @@ export default function DirectoryPicker({
                     if (!liveDirs.has(p.canonical)) continue;
                     if (!byCanonical.has(p.canonical)) byCanonical.set(p.canonical, p);
                 }
-                setProjects([...byCanonical.values()].slice(0, 8));
+                // Cap the quick-picks at 5 — the menu must stay scannable.
+                setProjects([...byCanonical.values()].slice(0, 5));
             } catch {
                 // Leave the list empty — the native picker still works.
             }
