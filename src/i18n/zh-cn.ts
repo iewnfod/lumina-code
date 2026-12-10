@@ -8,6 +8,13 @@ import type {TranslationKey} from "./en-us.ts";
 const zhCn: Partial<Record<TranslationKey, string>> = {
     "New Session": "新建会话",
     "Other Sessions": "其他会话",
+    // The DAILY half's timeline section headers (sessionGrouping's
+    // TimeBucketId, rendered by SessionBar's TIME_BUCKET_LABELS).
+    "Today": "今天",
+    "Yesterday": "昨天",
+    "Previous 7 Days": "7 天内",
+    "Previous 30 Days": "30 天内",
+    "Earlier": "更早",
     "Import Session": "导入会话",
     "Plugins & MCP Servers": "插件与 MCP 服务器",
     "Plugins": "插件",

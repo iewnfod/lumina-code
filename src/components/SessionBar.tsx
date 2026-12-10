@@ -11,11 +11,11 @@ import {useGlass} from "../hooks/useGlass.ts";
 import {useCompositorBlurActive} from "../hooks/useBlurMyShell.ts";
 import {glassSurface} from "../lib/glass.ts";
 import {whileHoverTap} from "../lib/motion.ts";
-import {useI18n} from "../hooks/i18n.tsx";
+import {useI18n, type TranslationKey} from "../hooks/i18n.tsx";
 import {useScrollEdges, type ScrollEdges, fadeClasses} from "../hooks/useScrollEdges.ts";
 import {useSidebarResizing, useSidebarWidth} from "../hooks/useSidebarWidth.ts";
 import {getCollapsedFolders, setCollapsedFolders, useCollapsedFolders} from "../hooks/useCollapsedFolders.ts";
-import {groupByDirectory, orderSessions, projectDirOf, type SessionInfo} from "./sessionGrouping.ts";
+import {groupByDirectory, groupByTime, orderSessions, projectDirOf, type SessionInfo, type TimeBucketId} from "./sessionGrouping.ts";
 import {setAppMode, useAppMode, useGitAvailable} from "../opencode/appMode.ts";
 import {useWorktreeDirs} from "../opencode/worktreeSessions.ts";
 import {toggleSessionPin, useSessionPins} from "../hooks/useSessionPins.ts";
@@ -75,6 +75,16 @@ interface SessionBarProps {
      *  forms) — shows a badge so blocked non-active sessions surface. */
     pendingCounts?: ReadonlyMap<string, number>;
 }
+
+/** Timeline bucket → its section header's i18n key (the DAILY half's
+ *  groups — sessionGrouping's TimeBucketId rendered through t[]). */
+const TIME_BUCKET_LABELS: Record<TimeBucketId, TranslationKey> = {
+    today: "Today",
+    yesterday: "Yesterday",
+    week: "Previous 7 Days",
+    month: "Previous 30 Days",
+    earlier: "Earlier",
+};
 
 export default function SessionBar(props: SessionBarProps) {
     const {sessions, activeId, onSelect, onClose, onNew, onImport, onSettings, settingsOpen, importableCount, onSessionHover, backgroundColor, foregroundColor, collapsed, brandTitle, busyIds, pendingCounts} = props;
@@ -148,6 +158,22 @@ export default function SessionBar(props: SessionBarProps) {
         else next.add(directory);
         setCollapsedFolders(next);
     }, []);
+    // Timeline sections the user collapsed (the DAILY half, keyed by
+    // bucket id). Deliberately MEMORY-ONLY, unlike the dev half's
+    // persisted collapsedDirs: a bucket key ("today") shifts MEANING
+    // across midnight — a persisted fold would keep folding tomorrow's
+    // sessions under today's stale verdict — so it must not survive a
+    // restart. The active session's bucket never folds at all (see
+    // renderGroups), the twin of the dev half's re-expand effect.
+    const [timelineCollapsed, setTimelineCollapsed] = useState<Set<string>>(new Set());
+    const toggleTimeline = useCallback((bucket: string) => {
+        setTimelineCollapsed((prev) => {
+            const next = new Set(prev);
+            if (next.has(bucket)) next.delete(bucket);
+            else next.add(bucket);
+            return next;
+        });
+    }, []);
     useEffect(() => {
         if (activeId === null) return;
         // The folder key is the PROJECT directory — a branch-worktree
@@ -172,42 +198,71 @@ export default function SessionBar(props: SessionBarProps) {
         });
     }, []);
 
-    /** One half's folder list — the DAILY half renders FLAT (one
-     *  pseudo-folder without directory chrome: the mode owns exactly
-     *  one workspace, a header naming it is noise), the dev half groups
-     *  by project as before. The show more/less state stays keyed by
-     *  directory, and the halves' keys never collide ("" only ever
-     *  belongs to the flat daily list; a dev no-directory bucket would
-     *  group under "" too, but the halves never share the page). */
+    /** One half's folder list. The DAILY half is a TIMELINE: pinned
+     *  sessions lift into a headerless top region (a pin must stay
+     *  visible whatever its age — a pinned month-old session would
+     *  otherwise sink into 「更早」), the rest bucket into the timeline
+     *  sections (今天 / 昨天 / …, local CALENDAR days — the mode owns
+     *  exactly one workspace, so time is the useful axis). The dev half
+     *  groups by project as before. The show more/less state stays
+     *  keyed by the group key, and the halves' keys never collide (""
+     *  only ever belongs to the daily pinned region; timeline bucket
+     *  ids are bare words, dev buckets are directory paths — and the
+     *  halves never share the page). */
     const renderGroups = (list: SessionInfo[], plain: boolean) => {
-        const groups: [string, SessionInfo[]][] = plain
-            ? [["", list]]
-            : groupByDirectory(list, worktreeDirs);
-        return groups.map(([directory, rawSessions]) => {
-            const collapsedFolder = collapsedDirs.has(directory);
+        const rows: {key: string; sessions: SessionInfo[]; label?: string}[] = [];
+        if (plain) {
+            const pinnedRows: SessionInfo[] = [];
+            const rest: SessionInfo[] = [];
+            for (const s of list) (pinnedIds.has(s.id) ? pinnedRows : rest).push(s);
+            if (pinnedRows.length > 0) rows.push({key: "", sessions: pinnedRows});
+            for (const [bucket, bucketSessions] of groupByTime(rest, now)) {
+                rows.push({key: bucket, sessions: bucketSessions, label: t[TIME_BUCKET_LABELS[bucket]]});
+            }
+        } else {
+            for (const [directory, dirSessions] of groupByDirectory(list, worktreeDirs)) {
+                rows.push({key: directory, sessions: dirSessions});
+            }
+        }
+        return rows.map(({key, sessions: rawSessions, label}) => {
             // Pinned rows float to the top first (stable within each
             // half) — every count below derives from the ordered list.
             const groupSessions = orderSessions(rawSessions, pinnedIds);
             const pinnedCount = rawSessions.reduce((n, s) => n + (pinnedIds.has(s.id) ? 1 : 0), 0);
             const activeIndex = activeId === null ? -1 : groupSessions.findIndex((s) => s.id === activeId);
+            // The daily half's two shapes: the headerless pinned region
+            // shows EVERYTHING (its rows are the user's explicit
+            // keep-visible picks — no cap, no expander), a timeline
+            // section folds through the memory-only timelineCollapsed
+            // set — and the ACTIVE session's bucket never folds (the
+            // open row must stay reachable; this is the timeline twin
+            // of the dev half's re-expand effect below). The dev half
+            // keeps its persisted per-directory collapse.
+            const pinnedRegion = plain && label == null;
+            const collapsedFolder = plain
+                ? label != null && timelineCollapsed.has(key) && activeIndex === -1
+                : collapsedDirs.has(key);
             // Pinned rows DON'T count against the cap: the default
             // reveal is every pinned row + the folder's N most-recent
             // others; each "Show more" reveals another batch of the
             // same size (stored as the absolute target visible count).
             // The active session always stays visible even beyond the
-            // current target. The DAILY half's flat list carries a much
-            // higher guard (50 vs 5) — everything visible by default,
-            // the cap existing purely as a DOM-size guard.
+            // current target. The DAILY half's timeline sections carry
+            // a much higher guard (50 vs 5) — everything visible by
+            // default, the cap existing purely as a DOM-size guard.
             const cap = plain ? MAX_PLAIN_VISIBLE_SESSIONS : MAX_VISIBLE_SESSIONS;
-            const target = extraDirs.get(directory) ?? pinnedCount + cap;
-            const visibleCount = Math.min(
-                groupSessions.length,
-                Math.max(target, activeIndex + 1),
-            );
+            const target = extraDirs.get(key) ?? pinnedCount + cap;
+            const visibleCount = pinnedRegion
+                ? groupSessions.length
+                : Math.min(
+                    groupSessions.length,
+                    Math.max(target, activeIndex + 1),
+                );
             return (
                 <SessionFolder
-                    key={directory}
-                    directory={directory}
+                    key={key}
+                    directory={key}
+                    label={label}
                     sessions={groupSessions}
                     visibleSessions={groupSessions.slice(0, visibleCount)}
                     activeId={activeId}
@@ -222,7 +277,7 @@ export default function SessionBar(props: SessionBarProps) {
                     onSelect={onSelect}
                     onClose={onClose}
                     onSessionHover={onSessionHover}
-                    onToggleFolder={toggleFolder}
+                    onToggleFolder={plain ? toggleTimeline : toggleFolder}
                     onNewInFolder={onNew}
                     onShowMore={showMore}
                     onShowLess={showLess}

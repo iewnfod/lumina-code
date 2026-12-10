@@ -26,11 +26,14 @@ export const MAX_PLAIN_VISIBLE_SESSIONS = 50;
  * folders are collapsed and how far each is expanded; this component
  * renders the state it's handed.
  *
- * `plain` strips the folder chrome (header + collapse) for the DAILY
- * half: it owns exactly ONE workspace, so a directory header naming it
- * is noise — the rows render flat, always expanded, with a much higher
- * reveal cap (`maxVisible`, 50 vs the dev folders' 5), keeping the
- * busy dots, badges, ages and the show more/less expander.
+ * `plain` strips the directory chrome for the DAILY half in TWO shapes:
+ * with a `label` it renders a TIMELINE section header (今天 / 昨天 /
+ * … — no new-session button, no path hint: the mode owns exactly one
+ * workspace, and the header toggles collapse through the same
+ * onToggleFolder); without one it is the headerless PINNED region at
+ * the top of the list — always expanded, rows only. Both keep the much
+ * higher reveal cap (`maxVisible`, 50 vs the dev folders' 5), the busy
+ * dots, badges, ages and the show more/less expander.
  *
  * Motion is CSS: the folder body folds through .lum-fold (grid rows —
  * the browser animates the real height), the chevron rotates via a
@@ -40,6 +43,7 @@ export const MAX_PLAIN_VISIBLE_SESSIONS = 50;
  */
 export default function SessionFolder({
     directory,
+    label,
     sessions,
     visibleSessions,
     activeId,
@@ -63,8 +67,15 @@ export default function SessionFolder({
 }: {
     /** The group's PROJECT directory — branch-worktree sessions arrive
      * merged into their main repo's folder ("" = the no-directory
-     * bucket). */
+     * bucket). On a plain group it only keys the show more/less and
+     * collapse state. */
     directory: string;
+    /** Plain groups only (the DAILY half): the section header's literal
+     * text (今天 / 昨天 / …) — rendered in place of the directory
+     * chrome, WITHOUT the new-session button (one workspace, no
+     * per-folder directory to pin) or path hint. Absent on a plain
+     * group = the headerless pinned region. */
+    label?: string;
     /** Every session in the folder (PINNED-FIRST — the parent orders
      *  through sessionGrouping's orderSessions before slicing). */
     sessions: SessionInfo[];
@@ -97,8 +108,10 @@ export default function SessionFolder({
     onShowMore: (directory: string, target: number) => void;
     /** Collapse back to the default reveal (pinnedCount + cap). */
     onShowLess: (directory: string) => void;
-    /** Flat mode (the DAILY half): no header, no collapse — rows only.
-     *  The `directory` prop then only keys the show more/less state. */
+    /** Plain mode (the DAILY half): a TIMELINE section when `label` is
+     *  given (header + collapse), otherwise the headerless pinned
+     *  region — rows only, always expanded. The `directory` prop then
+     *  only keys the show more/less and collapse state. */
     plain?: boolean;
     /** The initial reveal cap ("Show more" grows past it in the same
      *  batch size). The DAILY half passes the higher flat-list guard. */
@@ -122,36 +135,53 @@ export default function SessionFolder({
     // The default reveal = pinned rows + the cap: pinned rows bypass the
     // cap entirely, so every expander threshold shifts by pinnedCount.
     const base = pinnedCount + maxVisible;
+    // A plain group with NO label is the daily half's headerless pinned
+    // region — no header, never folds. Every other shape (a directory
+    // folder, a plain timeline section) folds through `collapsed`.
+    const headerless = plain && label == null;
 
     return (
         <div>
-            {!plain && (
+            {!headerless && (
                 <div
                     className="group/folder w-full flex items-center gap-1 px-3 pt-1.5 pb-1 text-2sm tracking-wider cursor-pointer transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-glass)] hover:opacity-70"
                     style={{color: colors.inactiveText}}
                     onClick={() => onToggleFolder(directory)}
                 >
-                {/* The header shows the project directory's last segment
-                  * (branch sessions share this folder; their branch is
-                  * the row chip below) — the hint carries the full path. */}
-                <Hint label={directory || undefined} className="min-w-0 flex-1">
-                    <span className="block truncate text-left">
-                        {directory ? folderLabel(directory) : t["Other Sessions"]}
+                {/* A TIMELINE section header (the daily half): the literal
+                  * label is the whole content — no new-session button
+                  * (the mode owns exactly one workspace, there is no
+                  * per-section directory to pin) and no path hint. */}
+                {label != null && (
+                    <span className="block min-w-0 flex-1 truncate text-left">
+                        {label}
                     </span>
-                </Hint>
-                <Hint label={t["New Session"]}>
-                    <button
-                        type="button"
-                        className="shrink-0 flex items-center p-0.5 rounded-[var(--radius-xs)] opacity-0 lum-wash transition-opacity duration-[var(--duration-fast)] cursor-pointer group-hover/folder:opacity-100"
-                        style={{"--lum-wash": colors.hoverOverlay} as CSSProperties}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            onNewInFolder(directory || undefined);
-                        }}
-                    >
-                        <Plus size={12} />
-                    </button>
-                </Hint>
+                )}
+                {/* The directory header shows the project directory's last
+                  * segment (branch sessions share this folder; their branch
+                  * is the row chip below) — the hint carries the full path. */}
+                {label == null && (
+                    <>
+                    <Hint label={directory || undefined} className="min-w-0 flex-1">
+                        <span className="block truncate text-left">
+                            {directory ? folderLabel(directory) : t["Other Sessions"]}
+                        </span>
+                    </Hint>
+                    <Hint label={t["New Session"]}>
+                        <button
+                            type="button"
+                            className="shrink-0 flex items-center p-0.5 rounded-[var(--radius-xs)] opacity-0 lum-wash transition-opacity duration-[var(--duration-fast)] cursor-pointer group-hover/folder:opacity-100"
+                            style={{"--lum-wash": colors.hoverOverlay} as CSSProperties}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onNewInFolder(directory || undefined);
+                            }}
+                        >
+                            <Plus size={12} />
+                        </button>
+                    </Hint>
+                    </>
+                )}
                 <span
                     className={`shrink-0 flex items-center transition-rotate duration-[var(--duration-base)] ease-[var(--ease-spring)] ${collapsed ? "" : "rotate-90"}`}
                 >
@@ -166,16 +196,17 @@ export default function SessionFolder({
                 ExitList: a deleted row (user close, helper-session
                 sweep) collapses in place, budget-limited so bulk sweeps
                 don't stack twenty animations at once. */}
-            <div className="lum-fold -mx-1.5" data-open={plain || !collapsed}>
+            <div className="lum-fold -mx-1.5" data-open={headerless || !collapsed}>
                 {/* Breathing room inside the animated clip: horizontal
                     padding (with the matching negative margin above) keeps
                     row hover washes from being cut off at the sides, bottom
                     padding gives entering rows' rise room — all on an inner
-                    layer so collapsing to 0fr clips it away too. PLAIN mode
-                    has no header above, so the top padding stands in for
-                    the header's breathing room. */}
-                <div className={plain ? "px-1.5 pt-1 pb-2" : "px-1.5 pt-0.5 pb-2"}>
-                    <ExitPresence present={plain || !collapsed} exitMs={300} budget={false}>
+                    layer so collapsing to 0fr clips it away too. A
+                    HEADERLESS group (the pinned region) has no header
+                    above, so the top padding stands in for the header's
+                    breathing room. */}
+                <div className={headerless ? "px-1.5 pt-1 pb-2" : "px-1.5 pt-0.5 pb-2"}>
+                    <ExitPresence present={headerless || !collapsed} exitMs={300} budget={false}>
                         {() => (<>
                     <ExitList
                         items={visibleSessions}

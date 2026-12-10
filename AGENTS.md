@@ -2988,12 +2988,18 @@ src/
     │                      #   collapsed folders, scroll positions and show-
     │                      #   more states survive a switch; a git-less
     │                      #   machine renders the plain single daily page),
-    │                      #   folder collapse/expand state (the
-    │                      #   COLLAPSED set is persisted across restarts
+    │                      #   folder collapse/expand state (the DEV
+    │                      #   half's set is persisted across restarts
     │                      #   via hooks/useCollapsedFolders.ts, the
-    │                      #   sidebar-width pattern; the active session's
-    │                      #   folder always re-expands, "show more"
-    │                      #   reveal levels stay session-memory only),
+    │                      #   sidebar-width pattern; the DAILY half's
+    │                      #   timeline sections fold through a
+    │                      #   MEMORY-ONLY set — bucket ids shift
+    │                      #   meaning across midnight, persisting
+    │                      #   them would fold tomorrow's sessions
+    │                      #   under today's verdict; the active
+    │                      #   session's group never folds in either
+    │                      #   half, "show more" reveal levels stay
+    │                      #   session-memory only),
     │                      #   relative-age ticker,
     │                      #   bottom action rows — SETTINGS leads the
     │                      #   group (the row the old Plugins & MCP
@@ -3009,17 +3015,30 @@ src/
     │                      #   AppBody feeds onImport/importableCount and
     │                      #   mounts ImportSessionsModal), then
     │                      #   new-session; groups render
-    │                      #   through SessionFolder, keyed by PROJECT
-    │                      #   directory (groupByDirectory + the worktree
+    │                      #   through SessionFolder — the DEV half
+    │                      #   keyed by PROJECT directory
+    │                      #   (groupByDirectory + the worktree
     │                      #   bindings — branch sessions merge into the
-    │                      #   main repo's folder). PER-PROJECT PINS: the
+    │                      #   main repo's folder), the DAILY half a
+    │                      #   TIMELINE (groupByTime: 今天 / 昨天 /
+    │                      #   7 天内 / 30 天内 / 更早 — local
+    │                      #   CALENDAR-day buckets over updatedAt; the
+    │                      #   30s relative-age tick re-buckets across
+    │                      #   midnight). PER-PROJECT PINS: the
     │                      #   user's pinned sessions (hooks/
     │                      #   useSessionPins.ts, a persisted id set —
     │                      #   the collapsed-folders pattern) float to
     │                      #   the top of their folder (orderSessions)
     │                      #   and BYPASS the reveal cap (default
     │                      #   visible = pinnedCount + cap; "show more"
-    │                      #   entries store the absolute target).
+    │                      #   entries store the absolute target) — in
+    │                      #   the DAILY half they lift OUT of the
+    │                      #   timeline entirely into a headerless
+    │                      #   always-visible top region (a pinned
+    │                      #   month-old session must not sink into
+    │                      #   「更早」), which is also what keeps
+    │                      #   flatSessionOrder's plain branch equal
+    │                      #   to the on-screen row order.
     │                      #   Session-row hover
     │                      #   fires onSessionHover → App's
     │                      #   prefetchSessionActivity (warms the stats
@@ -3085,10 +3104,13 @@ src/
     │                      #   cross-fade slot; deleted rows collapse in place
     │                      #   via ExitList, budget-limited), "Show more/less"
     │                      #   expander (thresholds shift by pinnedCount —
-    │                      #   pins never hide). `plain` strips the folder chrome
-    │                      #   (header + collapse) — the DAILY sidebar half's
-    │                      #   flat list (one workspace, no directory header;
-    │                      #   SessionBar's renderGroups(list, plain)).
+    │                      #   pins never hide). `plain` carries the DAILY
+    │                      #   half's two shapes: with a `label` it is a
+    │                      #   TIMELINE section header (今天 / 昨天 / … —
+    │                      #   no new-session button, no path hint, folds
+    │                      #   through the same onToggleFolder), without
+    │                      #   one the headerless always-open PINNED region
+    │                      #   (SessionBar's renderGroups(list, plain)).
     │                      #   MOBILE rows carry NO delete X and no
     │                      #   hover fade (synthetic hover on touch would
     │                      #   reveal the X mid-tap — deleting on an open
@@ -3096,12 +3118,23 @@ src/
     │                      #   menu (TitleBar's onDeleteSession).
     ├── sessionGrouping.ts # Pure sidebar mapping: SessionInfo view-model,
     │                      #   relativeAge, groupByDirectory + projectDirOf —
-    │                      #   the sidebar groups by PROJECT directory: a
+    │                      #   the DEV half groups by PROJECT directory: a
     │                      #   managed worktree's sessions merge into their
     │                      #   main repo's ONE folder (the branch rides the
     │                      #   row as a chip in SessionFolder, never forks a
     │                      #   second block); an unbound worktree dir falls
-    │                      #   back to grouping under itself. ALSO the
+    │                      #   back to grouping under itself — PLUS the
+    │                      #   DAILY half's groupByTime / timeBucketOf: a
+    │                      #   FIXED bucket ladder (today / yesterday /
+    │                      #   week / month / earlier) over LOCAL CALENDAR
+    │                      #   days (7/30-day buckets INCLUDE today, a
+    │                      #   missing updatedAt reads as the oldest
+    │                      #   bucket, clock-skew futures as today), the
+    │                      #   server's recency order preserved inside each
+    │                      #   bucket — the buckets partition that order
+    │                      #   contiguously, so flatSessionOrder's plain
+    │                      #   branch (pinned-first + list order) stays
+    │                      #   equal to the on-screen rows. ALSO the
     │                      #   shortcut cycle's order source:
     │                      #   flatSessionOrder (the sidebar's visible rows
     │                      #   flattened — plain straight-through, grouped

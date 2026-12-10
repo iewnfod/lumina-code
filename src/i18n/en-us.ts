@@ -6,6 +6,13 @@
 const enUs = {
     "New Session": "New Session",
     "Other Sessions": "Other Sessions",
+    // The DAILY half's timeline section headers (sessionGrouping's
+    // TimeBucketId, rendered by SessionBar's TIME_BUCKET_LABELS).
+    "Today": "Today",
+    "Yesterday": "Yesterday",
+    "Previous 7 Days": "Previous 7 Days",
+    "Previous 30 Days": "Previous 30 Days",
+    "Earlier": "Earlier",
     "Import Session": "Import Session",
     "Plugins & MCP Servers": "Plugins & MCP Servers",
     "Plugins": "Plugins",

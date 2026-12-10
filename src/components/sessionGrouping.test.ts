@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {cycleSessionId, flatSessionOrder, groupByDirectory, orderSessions, projectDirOf, relativeAge, traySessionRows, type SessionInfo} from "./sessionGrouping.ts";
+import {cycleSessionId, flatSessionOrder, groupByDirectory, groupByTime, orderSessions, projectDirOf, relativeAge, timeBucketOf, traySessionRows, type SessionInfo} from "./sessionGrouping.ts";
 import type {WorktreeDirs} from "../opencode/worktreeSessions.ts";
 
 function session(id: string, directory?: string, updatedAt?: number): SessionInfo {
@@ -97,6 +97,61 @@ test("projectDirOf maps worktrees to their main repo", () => {
     // No directory is the "" bucket.
     assert.equal(projectDirOf(null, bindings), "");
     assert.equal(projectDirOf(undefined, bindings), "");
+});
+
+// --- timeBucketOf / groupByTime (the daily half's timeline grouping) ---
+
+/** Fixed anchor: 2026-03-01 12:00 LOCAL — the 1st of a month, so
+ *  "yesterday" and the week/month boundaries cross into February and
+ *  January (the Date constructor's day normalization is the code under
+ *  test). Boundary timestamps below are daysBack days before the 1st
+ *  (0 = today's midnight, 1 = Feb 28 …). */
+const TL_NOW = new Date(2026, 2, 1, 12, 0, 0).getTime();
+const tlDay = (daysBack: number) => new Date(2026, 2, 1 - daysBack).getTime();
+
+test("timeBucketOf bucket calendar-day boundaries (inclusive lower edge)", () => {
+    // daysBack 6/29 = Feb 23 / Jan 31 — the 7/30-day buckets INCLUDE
+    // today, so their lower edges sit 6/29 calendar days back. Every
+    // bucket's lower edge is inclusive, its upper edge exclusive.
+    assert.equal(timeBucketOf(TL_NOW, TL_NOW), "today");
+    assert.equal(timeBucketOf(tlDay(0), TL_NOW), "today");
+    assert.equal(timeBucketOf(tlDay(0) - 1, TL_NOW), "yesterday");
+    assert.equal(timeBucketOf(tlDay(1), TL_NOW), "yesterday");
+    assert.equal(timeBucketOf(tlDay(1) - 1, TL_NOW), "week");
+    assert.equal(timeBucketOf(tlDay(6), TL_NOW), "week");
+    assert.equal(timeBucketOf(tlDay(6) - 1, TL_NOW), "month");
+    assert.equal(timeBucketOf(tlDay(29), TL_NOW), "month");
+    assert.equal(timeBucketOf(tlDay(29) - 1, TL_NOW), "earlier");
+});
+
+test("timeBucketOf treats missing as oldest and future clock-skew as today", () => {
+    assert.equal(timeBucketOf(undefined, TL_NOW), "earlier");
+    assert.equal(timeBucketOf(TL_NOW + 86_400_000, TL_NOW), "today");
+});
+
+test("groupByTime emits fixed order, skips empty buckets, keeps list order inside", () => {
+    const rows = [
+        session("m1", undefined, tlDay(29)),        // month (Jan 31, the edge)
+        session("t1", undefined, TL_NOW),           // today
+        session("e1", undefined, tlDay(40)),        // earlier (Jan 19)
+        session("w1", undefined, tlDay(3)),         // week (Feb 26)
+        session("t2", undefined, tlDay(0)),         // today (midnight, inclusive)
+        session("y1", undefined, tlDay(1)),         // yesterday (Feb 28)
+        session("e2"),                              // no updatedAt → earlier
+        session("m2", undefined, tlDay(10)),        // month (Feb 19)
+    ];
+    const groups = groupByTime(rows, TL_NOW);
+    assert.deepEqual(groups.map(([id]) => id), ["today", "yesterday", "week", "month", "earlier"]);
+    assert.deepEqual(groups[0][1].map((s) => s.id), ["t1", "t2"]);
+    assert.deepEqual(groups[1][1].map((s) => s.id), ["y1"]);
+    assert.deepEqual(groups[2][1].map((s) => s.id), ["w1"]);
+    assert.deepEqual(groups[3][1].map((s) => s.id), ["m1", "m2"]);
+    assert.deepEqual(groups[4][1].map((s) => s.id), ["e1", "e2"]);
+
+    // Empty buckets vanish (a quiet day renders no "yesterday" header).
+    const solo = groupByTime([session("t1", undefined, TL_NOW)], TL_NOW);
+    assert.deepEqual(solo.map(([id]) => id), ["today"]);
+    assert.deepEqual(groupByTime([], TL_NOW), []);
 });
 
 // --- flatSessionOrder / cycleSessionId (the shortcut cycle) ---

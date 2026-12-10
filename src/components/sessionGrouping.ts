@@ -78,6 +78,59 @@ export function groupByDirectory(
     return Array.from(groups.entries());
 }
 
+/** One bucket of the DAILY half's TIMELINE grouping — local CALENDAR
+ *  days, never a rolling 24h window ("今天" is the user's wall clock).
+ *  Fixed render order, newest first. */
+export type TimeBucketId = "today" | "yesterday" | "week" | "month" | "earlier";
+
+const TIME_BUCKET_ORDER: readonly TimeBucketId[] = ["today", "yesterday", "week", "month", "earlier"];
+
+/** The 0:00 boundary of the calendar day `daysBack` before `now`'s
+ *  (0 = today, 1 = yesterday). The Date constructor normalizes
+ *  out-of-range day numbers, so month/year rollovers are correct. */
+function startOfDay(now: number, daysBack: number): number {
+    const d = new Date(now);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - daysBack, 0, 0, 0, 0).getTime();
+}
+
+/** Which timeline bucket an updatedAt falls into. Buckets count
+ *  calendar days INCLUDING today: today, yesterday, then days 3–7
+ *  ("week") and 8–30 ("month") counted back from today. A missing
+ *  timestamp (imported/legacy rows) reads as the OLDEST bucket; a
+ *  future timestamp (clock skew) reads as today. */
+export function timeBucketOf(updatedAt: number | undefined, now: number): TimeBucketId {
+    if (updatedAt == null) return "earlier";
+    if (updatedAt >= startOfDay(now, 0)) return "today";
+    if (updatedAt >= startOfDay(now, 1)) return "yesterday";
+    if (updatedAt >= startOfDay(now, 6)) return "week";
+    if (updatedAt >= startOfDay(now, 29)) return "month";
+    return "earlier";
+}
+
+/** The DAILY half's timeline grouping: sessions bucketed by
+ *  timeBucketOf in FIXED order (today → earlier), EMPTY buckets
+ *  skipped, in-bucket order preserved (the server's recency order —
+ *  the buckets are a contiguous partition of it, which is what keeps
+ *  flatSessionOrder's plain branch (pinned-first + list order) equal
+ *  to the on-screen row order). Pinned sessions are NOT handled here:
+ *  SessionBar lifts them into the headerless top region before
+ *  grouping (see its renderGroups). */
+export function groupByTime(sessions: SessionInfo[], now: number): [TimeBucketId, SessionInfo[]][] {
+    const buckets = new Map<TimeBucketId, SessionInfo[]>();
+    for (const session of sessions) {
+        const key = timeBucketOf(session.updatedAt, now);
+        const bucket = buckets.get(key);
+        if (bucket) bucket.push(session);
+        else buckets.set(key, [session]);
+    }
+    const groups: [TimeBucketId, SessionInfo[]][] = [];
+    for (const id of TIME_BUCKET_ORDER) {
+        const bucket = buckets.get(id);
+        if (bucket) groups.push([id, bucket]);
+    }
+    return groups;
+}
+
 /** The sidebar's VISIBLE row order flattened to one list — exactly what
  *  SessionBar renders (renderGroups): the daily half's plain list runs
  *  straight through orderSessions; the dev half concatenates its
