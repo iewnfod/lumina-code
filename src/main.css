@@ -739,6 +739,61 @@ button.lum-md-doc:focus-visible {
 }
 
 /*
+ * Mermaid diagrams (components/chat/MermaidBlock.tsx). The outer card
+ * rides the Recessed surface family (background + hairline border set
+ * inline from SurfaceColors). The inner SVG container resets `.lum-md`
+ * prose spacing so rules like `.lum-md p { margin: 0.5em 0 }` do not
+ * bleed into Mermaid's `<foreignObject>` HTML labels and clip node text.
+ */
+.lum-md .lum-md-mermaid {
+    margin: 0.6em 0;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.lum-md .lum-md-mermaid-svg {
+    padding: 1rem;
+    overflow-x: auto;
+}
+.lum-md .lum-md-mermaid-svg svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+}
+.lum-md .lum-md-mermaid-svg p,
+.lum-md .lum-md-mermaid-svg ul,
+.lum-md .lum-md-mermaid-svg ol,
+.lum-md .lum-md-mermaid-svg li,
+.lum-md .lum-md-mermaid-svg h1,
+.lum-md .lum-md-mermaid-svg h2,
+.lum-md .lum-md-mermaid-svg h3,
+.lum-md .lum-md-mermaid-svg h4 {
+    margin: 0;
+    padding: 0;
+    line-height: 1.4;
+}
+.lum-md .lum-md-mermaid-svg code {
+    background: transparent;
+    padding: 0;
+    border-radius: 0;
+}
+.lum-md .lum-md-mermaid pre.lum-md-mermaid-code {
+    margin: 0;
+    background: transparent;
+    border-radius: 0;
+}
+.lum-mermaid-modal-svg svg {
+    display: block;
+    width: 100%;
+    max-width: none;
+    height: auto;
+}
+.lum-mermaid-modal-svg p {
+    margin: 0;
+    line-height: 1.4;
+}
+
+/*
  * Streaming appearance — block-level markdown children (paragraphs, code
  * blocks, lists) fade in as they are created mid-stream. Opacity only:
  * it's a non-layout property, so concurrent/restarted animations blend

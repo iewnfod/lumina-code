@@ -3711,7 +3711,13 @@ src/
     │   │                  #   (top-right, host-span anchored, elevated
     │   │                  #   surface + reveal ladder in main.css):
     │   │                  #   mdCodeText.ts (pure, node-testable)
-    │   │                  #   extracts the raw text lazily at click.
+    │   │                  #   extracts the raw text lazily at click and
+    │   │                  #   its `mdCodeLanguage` detects ```mermaid
+    │   │                  #   fences so MdPre dispatches them to
+    │   │                  #   MermaidBlock (keeping MdCodeBlock's hooks
+    │   │                  #   isolated; MarkdownLiveContext passes the
+    │   │                  #   streaming flag without breaking chunk
+    │   │                  #   memoization).
     │   │                  #   OFFICE-DOCUMENT LINKS: MdLink (the `a`
     │   │                  #   override, module-scoped for identity
     │   │                  #   stability) reads MarkdownWorkspaceContext —
@@ -3740,6 +3746,25 @@ src/
     │   │                  #   to a single chunk). Chunks freeze once a later
     │   │                  #   chunk exists, which is what per-chunk memoization
     │   │                  #   relies on. node-testable.
+    │   ├── MermaidBlock.tsx + mermaidRenderer.ts + mermaidSupport.ts # Lazy
+    │   │                  #   Mermaid v11 renderer for ```mermaid fenced
+    │   │                  #   blocks. mermaidSupport.ts is pure + node-tested
+    │   │                  #   (language check, bounded LRU SVG cache, SVG
+    │   │                  #   dimension parser, concise error normalizer,
+    │   │                  #   zoom clamp). mermaidRenderer.ts dynamically
+    │   │                  #   imports `mermaid` on first diagram, serializes
+    │   │                  #   initialize+render calls through one queue
+    │   │                  #   (securityLevel:"strict",
+    │   │                  #   suppressErrorRendering:true, light/dark theme,
+    │   │                  #   bundled Noto Sans font stack), and serves
+    │   │                  #   synchronous cache hits on remount. MermaidBlock
+    │   │                  #   renders a Recessed card with source/diagram
+    │   │                  #   toggle, CopyButton, zoomable Modal viewer
+    │   │                  #   (holding the inline SVG unmounted while open +
+    │   │                  #   through Modal's exit to prevent `<marker id>`
+    │   │                  #   collisions), debounced quiet streaming, and
+    │   │                  #   `.lum-md-mermaid-svg` prose-margin isolation
+    │   │                  #   for `<foreignObject>` labels in main.css.
     │   ├── FoldRow.tsx + useExpansion.ts # Disclosure rows with anti-flash minimum open
     │   │                  #   plus a timed self-collapse for terminal error
     │   │                  #   disclosures (the failed-call reason shows itself,

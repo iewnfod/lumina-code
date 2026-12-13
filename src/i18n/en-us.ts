@@ -501,6 +501,15 @@ const enUs = {
     "Creating repository...": "Creating repository...",
     "Ignore Risk and Continue": "Ignore Risk and Continue",
     "Failed to create repository": "Failed to create repository",
+    // --- Markdown · Mermaid diagrams (MermaidBlock) ---
+    "View source": "View source",
+    "View diagram": "View diagram",
+    "Expand diagram": "Expand diagram",
+    "Zoom in": "Zoom in",
+    "Zoom out": "Zoom out",
+    "Reset zoom": "Reset zoom",
+    "Failed to render diagram": "Failed to render diagram",
+    "Rendering diagram...": "Rendering diagram...",
 } as const;
 
 export type TranslationKey = keyof typeof enUs;

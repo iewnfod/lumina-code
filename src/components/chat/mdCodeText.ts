@@ -43,3 +43,28 @@ export function mdCodeText(node: ReactNode): string {
     collect(node, out);
     return out.join("").replace(/\s+$/, "");
 }
+
+/** Extract the fenced-block language identifier from the `<code>` element
+ * react-markdown passes to the `pre` override (its `className` carries
+ * `language-<name>`). Returns `null` when no language tag is present. */
+export function mdCodeLanguage(node: ReactNode): string | null {
+    if (Array.isArray(node)) {
+        for (const child of node) {
+            const lang = mdCodeLanguage(child);
+            if (lang !== null) return lang;
+        }
+        return null;
+    }
+    if (node === null || node === undefined || typeof node !== "object" || !("props" in node)) {
+        return null;
+    }
+    const props = (node as {props?: {className?: unknown}}).props;
+    if (!props || typeof props.className !== "string") return null;
+    for (const token of props.className.split(/\s+/)) {
+        if (/^language-/i.test(token)) {
+            const lang = token.slice("language-".length);
+            if (lang !== "") return lang;
+        }
+    }
+    return null;
+}

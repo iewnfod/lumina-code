@@ -15,7 +15,9 @@ import {requestStatsDocumentDrill} from "../../hooks/useStatsPanelMode.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
 import {splitMarkdownBlocks} from "./markdownBlocks.ts";
 import {normalizeMathDelimiters} from "./markdownMath.ts";
-import {mdCodeText} from "./mdCodeText.ts";
+import {mdCodeLanguage, mdCodeText} from "./mdCodeText.ts";
+import {isMermaidLanguage} from "./mermaidSupport.ts";
+import MermaidBlock from "./MermaidBlock.tsx";
 import CopyButton from "./CopyButton.tsx";
 
 /**
@@ -58,13 +60,18 @@ import CopyButton from "./CopyButton.tsx";
  * frames; now only genuinely-live blocks animate.
  */
 
+/** Whether the enclosing Markdown message is still streaming — read by
+ * MermaidBlock via MdPre so unfinished diagrams debounce and stay quiet
+ * on intermediate syntax errors, without breaking MarkdownBlock's memo. */
+const MarkdownLiveContext = createContext(false);
+
 // Code blocks: the PRE keeps its wash/radius/padding (chrome) and this
 // SPAN (display: block via CSS — a div would be invalid inside pre) is
 // the horizontal scroller wearing the CONDITIONAL fades — a block that
 // fits its column renders mask-free; each side fades only while code is
 // actually hidden beyond it.
 //
-// The COPY affordance: MdPre wraps everything in a host span
+// The COPY affordance: MdCodeBlock wraps everything in a host span
 // (.lum-md-pre-host, display:block + relative) so the floating button
 // can live OUTSIDE the pre — Hint's trigger wrapper is a div, which
 // must not enter pre (phrasing content only). The button fades in on
@@ -73,7 +80,7 @@ import CopyButton from "./CopyButton.tsx";
 // the shared useCopy ✓ linger. The chip's chrome (elevated surface,
 // reveal ladder, translateZ compositing for WebKitGTK) lives with the
 // other .lum-md styles in main.css.
-function MdPre({children}: {children?: ReactNode}) {
+function MdCodeBlock({children}: {children?: ReactNode}) {
     const edges = useScrollEdges<HTMLSpanElement>();
     const {copied, copy} = useCopy();
     return (
@@ -94,6 +101,18 @@ function MdPre({children}: {children?: ReactNode}) {
             />
         </span>
     );
+}
+
+// Dispatches ```mermaid fences to MermaidBlock and everything else to
+// MdCodeBlock. Kept hook-free except for the static context read so a
+// streaming fence transitioning from ``` to ```mermaid never changes
+// hook count.
+function MdPre({children}: {children?: ReactNode}) {
+    const live = useContext(MarkdownLiveContext);
+    if (isMermaidLanguage(mdCodeLanguage(children))) {
+        return <MermaidBlock code={mdCodeText(children)} live={live}/>;
+    }
+    return <MdCodeBlock>{children}</MdCodeBlock>;
 }
 
 // Tables: chrome/scroller split (the fade-system rule — masks multiply
@@ -227,11 +246,13 @@ const Markdown = memo(function Markdown({children, live}: {children: string; liv
     const normalized = normalizeMathDelimiters(children);
     const chunks = splitMarkdownBlocks(normalized);
     return (
-        <div className={live ? "lum-md live" : "lum-md"}>
-            {chunks.map((chunk, i) => (
-                <MarkdownBlock key={i}>{chunk}</MarkdownBlock>
-            ))}
-        </div>
+        <MarkdownLiveContext.Provider value={Boolean(live)}>
+            <div className={live ? "lum-md live" : "lum-md"}>
+                {chunks.map((chunk, i) => (
+                    <MarkdownBlock key={i}>{chunk}</MarkdownBlock>
+                ))}
+            </div>
+        </MarkdownLiveContext.Provider>
     );
 });
 

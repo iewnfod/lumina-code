@@ -496,6 +496,15 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "Creating repository...": "创建仓库中...",
     "Ignore Risk and Continue": "无视风险并继续",
     "Failed to create repository": "创建仓库失败",
+    // --- Markdown · Mermaid 图表（MermaidBlock） ---
+    "View source": "查看源码",
+    "View diagram": "查看图表",
+    "Expand diagram": "放大查看",
+    "Zoom in": "放大",
+    "Zoom out": "缩小",
+    "Reset zoom": "重置缩放",
+    "Failed to render diagram": "图表渲染失败",
+    "Rendering diagram...": "正在渲染图表...",
 };
 
 export default zhCn;

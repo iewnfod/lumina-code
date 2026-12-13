@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import type {ReactNode} from "react";
-import {mdCodeText} from "./mdCodeText.ts";
+import {mdCodeLanguage, mdCodeText} from "./mdCodeText.ts";
 
 /** Minimal stand-in for a React element as react-markdown emits them —
  * at runtime they are plain {type, props} objects, so tests build them
@@ -43,4 +43,15 @@ test("trailing whitespace (the closing newline) is trimmed, inner kept", () => {
     assert.equal(mdCodeText("code  \n\t"), "code");
     assert.equal(mdCodeText("\na\n\nb\n\n"), "\na\n\nb");
     assert.equal(mdCodeText("   "), "");
+});
+
+test("mdCodeLanguage extracts language-* from the code element's className", () => {
+    assert.equal(mdCodeLanguage(el("graph TD", {className: "language-mermaid"})), "mermaid");
+    assert.equal(mdCodeLanguage(el("graph TD", {className: "hljs language-Mermaid extra"})), "Mermaid");
+    assert.equal(mdCodeLanguage([el("graph TD", {className: "language-ts"})]), "ts");
+    assert.equal(mdCodeLanguage(el("plain")), null);
+    assert.equal(mdCodeLanguage(el("plain", {className: "language-"})), null);
+    assert.equal(mdCodeLanguage(el("plain", {className: "not-language-mermaid"})), null);
+    assert.equal(mdCodeLanguage("plain string"), null);
+    assert.equal(mdCodeLanguage(null), null);
 });
