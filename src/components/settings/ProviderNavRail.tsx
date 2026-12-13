@@ -1,5 +1,5 @@
 import type {ReactNode} from "react";
-import {ScanEye, ShieldCheck} from "lucide-react";
+import {Globe, ScanEye, ShieldCheck} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import Hint from "../ui/Hint.tsx";
@@ -16,15 +16,32 @@ import type {IntegrationInfo} from "../../backend/opencode/index.ts";
  * component is pure presentation over it.
  */
 
-/** The pane's selection state (the detail view's key). The two
- * model-feature entries (识图模型 / AI 权限评估) are the rail's fixed
- * bottom group — each renders ToolModelPane with its feature. */
+/** The pane's selection state (the detail view's key). The three tool
+ * entries (识图模型 / AI 权限评估 / 网页搜索) are the rail's fixed bottom
+ * group — the first two render ToolModelPane with their feature, the
+ * third WebSearchPane. */
 export type NavSelection =
     | {kind: "integration"; id: string}
     | {kind: "custom"; id: string}
     | {kind: "custom-new"}
     | {kind: "vision"}
-    | {kind: "judge"};
+    | {kind: "judge"}
+    | {kind: "websearch"};
+
+/** A Tools-group row's avatar: the feature's glyph on the same neutral
+ *  chip a custom provider's cube sits on (these rows carry no status
+ *  dot). */
+function ToolAvatar({children}: {children: ReactNode}) {
+    const colors = useColors();
+    return (
+        <span
+            className="inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-[var(--radius-sm)]"
+            style={{background: colors.activeOverlay, color: colors.inactiveText}}
+        >
+            {children}
+        </span>
+    );
+}
 
 function GroupLabel({children}: {children: ReactNode}) {
     const colors = useColors();
@@ -169,9 +186,10 @@ export default function ProviderNavRail({
                 </>
             )}
 
-            {/* Model features — the rail's fixed bottom group (pane-level
-             * concerns, not providers): 识图模型 and AI 权限评估, each its
-             * own ToolModelPane page. */}
+            {/* Tools — the rail's fixed bottom group (pane-level concerns,
+             * not providers): 识图模型 and AI 权限评估 (each its own
+             * ToolModelPane page), then 网页搜索 (WebSearchPane — the
+             * server's built-in search tool). */}
             <GroupLabel>{t["Tools"]}</GroupLabel>
             <NavRow
                 selected={selected?.kind === "vision"}
@@ -181,12 +199,9 @@ export default function ProviderNavRail({
                     onSelect({kind: "vision"});
                 }}
                 avatar={
-                    <span
-                        className="inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-[var(--radius-sm)]"
-                        style={{background: colors.activeOverlay, color: colors.inactiveText}}
-                    >
+                    <ToolAvatar>
                         <ScanEye size={13}/>
-                    </span>
+                    </ToolAvatar>
                 }
                 label={t["Vision model"]}
             />
@@ -198,14 +213,25 @@ export default function ProviderNavRail({
                     onSelect({kind: "judge"});
                 }}
                 avatar={
-                    <span
-                        className="inline-flex items-center justify-center shrink-0 w-6 h-6 rounded-[var(--radius-sm)]"
-                        style={{background: colors.activeOverlay, color: colors.inactiveText}}
-                    >
+                    <ToolAvatar>
                         <ShieldCheck size={13}/>
-                    </span>
+                    </ToolAvatar>
                 }
                 label={t["AI permission evaluation"]}
+            />
+            <NavRow
+                selected={selected?.kind === "websearch"}
+                connected={false}
+                hideDot
+                onClick={() => {
+                    onSelect({kind: "websearch"});
+                }}
+                avatar={
+                    <ToolAvatar>
+                        <Globe size={13}/>
+                    </ToolAvatar>
+                }
+                label={t["Web search"]}
             />
         </>
     );

@@ -399,6 +399,16 @@ const enUs = {
     "Adds a vision tool that text-only models can call to see images": "Adds a vision tool that text-only models can call to see images",
     "No vision-capable models found": "No vision-capable models found",
     "Custom tools are stored in the global OpenCode config": "Custom tools are stored in the global OpenCode config",
+    // --- Web search (Model settings → Tools; the server's built-in tool) ---
+    "Web search": "Web search",
+    "Lets the AI search the web for up-to-date information": "Lets the AI search the web for up-to-date information",
+    "The AI asks you to pick a provider on its first search": "The AI asks you to pick a provider on its first search",
+    "Picks an available provider and switches when one is rate-limited": "Picks an available provider and switches when one is rate-limited",
+    "Failed to load search providers": "Failed to load search providers",
+    "No search providers found": "No search providers found",
+    "Stored in the global OpenCode config; a project config's own setting takes precedence":
+        "Stored in the global OpenCode config; a project config's own setting takes precedence",
+    "Unrecognized value — treated as not set": "Unrecognized value — treated as not set",
     // --- Office tools (office-tools plugin + document preview) ---
     "Write document": "Write document",
     "Read document": "Read document",

@@ -3,12 +3,13 @@ import type {IntegrationInfo} from "../../backend/opencode/index.ts";
 import {globalConfigTarget, type GlobalConfigTarget} from "../../opencode/configFiles.ts";
 
 /**
- * Pure helpers for the model-configuration modal: integration search, and
- * the custom-provider config-file merge. The server has no API for editing
- * the `provider` section of opencode.json (its experimental PATCH only
- * accepts `shell`), so custom providers are managed by rewriting the raw
- * global config — read (fs/read), merge here, write (fs/write); the server
- * hot-reloads the file within ~2s. node-testable.
+ * Pure helpers for the model-configuration modal: integration search, the
+ * custom-provider config-file merge, and the web-search config field. The
+ * server has no API for editing the `provider` section or the `websearch`
+ * field of opencode.json (its experimental PATCH only accepts `shell`), so
+ * both are managed by rewriting the raw global config — read (fs/read),
+ * merge here, write (fs/write); the server hot-reloads the file within
+ * ~2s. node-testable.
  */
 
 export {globalConfigTarget, type GlobalConfigTarget};
@@ -374,4 +375,62 @@ export function providerAvatarColor(id: string, dark: boolean): string {
  * server v2.0.11: `capabilities.input: ["text", "image", …]`). */
 export function modelSupportsImage(m: {capabilities?: {input?: string[]}}): boolean {
     return (m.capabilities?.input ?? []).includes("image");
+}
+
+// --- Web search (the server's built-in `websearch` tool) ---
+//
+// v2.0.11 facts (probed live on an isolated instance, schema read off
+// /openapi.json): `websearch` is `false | {provider: <id> | "random"}`
+// and nothing else (additionalProperties: false). `false` removes the
+// tool from model requests; a provider id fixes the search provider ("A
+// provider you chose directly never fails over"); "random" picks a
+// registered provider and switches on a rate limit. The registered ids
+// come from the SERVER (api/websearch.ts), never from a list here — an id
+// the server does not know is dropped from its evaluation, and a newer
+// server's providers must appear without an app update.
+
+/** The provider id that means "pick a registered provider automatically". */
+export const WEBSEARCH_RANDOM = "random";
+
+/** The `websearch` field read back to a state. `invalid` is a READ state:
+ *  a shape the server's schema rejects (true, {}, a bare string…) — the
+ *  server treats it as "no selection", so the pane shows the unset choice
+ *  plus a notice and never rewrites the file on its own. */
+export type WebSearchSetting =
+    | {state: "unset"}
+    | {state: "disabled"}
+    | {state: "provider"; id: string}
+    | {state: "invalid"};
+
+/** The values a save may write. */
+export type WebSearchChoice = Exclude<WebSearchSetting, {state: "invalid"}>;
+
+/** Read the `websearch` field of a raw config text. "" (an absent file)
+ *  and a missing field both read as unset; null when the text is not
+ *  plain JSON (the caller's JSONC refusal owns that case). */
+export function readWebSearch(raw: string): WebSearchSetting | null {
+    const root = raw === "" ? {} : parseRoot(raw);
+    if (!root) return null;
+    const value = root["websearch"];
+    if (value === undefined) return {state: "unset"};
+    if (value === false) return {state: "disabled"};
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+        const provider = (value as Record<string, unknown>)["provider"];
+        if (typeof provider === "string" && provider !== "") return {state: "provider", id: provider};
+    }
+    return {state: "invalid"};
+}
+
+/** Merge a web-search choice into the raw config text, preserving every
+ *  other field. "unset" REMOVES the field (the server's default state);
+ *  a provider choice replaces the previous object wholesale. Returns the
+ *  new text, or null under the same rules as {@link mergeCustomProvider};
+ *  "" is written as a fresh document. */
+export function writeWebSearch(raw: string, next: WebSearchChoice): string | null {
+    const root: Record<string, unknown> | null = raw === "" ? {} : parseRoot(raw);
+    if (!root) return null;
+    if (next.state === "disabled") root["websearch"] = false;
+    else if (next.state === "provider") root["websearch"] = {provider: next.id};
+    else delete root["websearch"];
+    return JSON.stringify(root, null, 2);
 }

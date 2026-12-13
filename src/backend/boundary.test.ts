@@ -66,13 +66,15 @@ const HOST_SPECIFIC: Record<string, string> = {
     "components/settings/ProviderNavRail.tsx": "types its rows with the integrations catalog",
     "components/settings/SystemPromptSection.tsx": "saves the system prompt into the lumina-tools plugin options",
     "components/settings/ToolModelPane.tsx": "saves the vision / judge model into the plugin options",
+    "components/settings/WebSearchPane.tsx": "reads the search-provider registry, saves the web-search setting into the config document",
     // --- hooks
     "hooks/useIntegrationOAuth.ts": "browser OAuth for providers",
     "hooks/usePermissionJudge.ts": "reads the judge model from the OpenCode config document",
     "hooks/useServerFrp.ts": "registers the backend's HTTP port + password for remote access",
     "hooks/useSettingsSync.ts": "syncs the settings stored in the OpenCode config",
     // --- domain layer
-    "opencode/configFiles.ts": "global config target discovery",
+    "opencode/configFiles.ts": "global config target discovery + the shared locked config write",
+    "opencode/configFiles.test.ts": "tests the locked config write against a real adapter instance",
     "opencode/pluginsMcp.ts": "pure merge logic over opencode.json plugin / MCP toggles",
     "opencode/pluginsMcp.test.ts": "tests pluginsMcp.ts against config-document shapes",
     "opencode/sessionWhitelistSync.ts": "the shared whitelist file lives in the OpenCode config directory",

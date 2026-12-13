@@ -1,12 +1,10 @@
 import {useMemo, useRef, useState, type ReactNode} from "react";
-import {motion} from "framer-motion";
 import {ScanEye, ShieldAlert, ShieldCheck} from "lucide-react";
 import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import type {OpenCodeBackend} from "../../backend/opencode/index.ts";
 import type {ModelInfo} from "../../backend/types.ts";
-import {whileHoverTap} from "../../lib/motion.ts";
 import {disabledModelKey, useDisabledModels} from "../../hooks/useDisabledModels.ts";
 import {
     judgeLevelOf,
@@ -19,9 +17,8 @@ import {
 import {ensureLuminaToolsPlugin} from "../../opencode/useLuminaTools.ts";
 import {markSettingsSyncDirty} from "../../opencode/settingsSync.ts";
 import type {GlobalConfigTarget} from "./modelConfig.ts";
-import {useModelsList} from "./modelSettingsChrome.tsx";
+import {ToolPaneHeader, ToolPaneRow, ToolPaneUnavailable, useModelsList} from "./modelSettingsChrome.tsx";
 import Switch from "./Switch.tsx";
-import {AccentBadge} from "./modelSettingsChrome.tsx";
 
 /**
  * One "pick a model to enable a feature" pane — the shape the old Tools
@@ -42,6 +39,11 @@ import {AccentBadge} from "./modelSettingsChrome.tsx";
  * switch is "on" exactly when a model is selected. The judge instance
  * carries a SECOND switch under it — the high-risk level (the synced
  * key `permissionJudgeLevel`, the judge's auto-approve threshold).
+ *
+ * The pane's chrome pieces — the icon/title/description/switch header,
+ * the selectable list row and the cannot-edit states — are the shared
+ * ToolPane* components (modelSettingsChrome.tsx), built for this pane
+ * and reused verbatim by WebSearchPane.
  */
 export type ToolModelFeature = "vision" | "judge";
 
@@ -203,19 +205,8 @@ export default function ToolModelPane({
         save({...currentOptions, permissionJudge: judge}, `judge level: ${level}`);
     };
 
-    if (target?.jsonc) {
-        return (
-            <p className="text-xs leading-relaxed py-2" style={{color: colors.inactiveText}}>
-                {t["The config file uses JSONC (comments) and cannot be edited here. Open it to edit manually."]}
-            </p>
-        );
-    }
-    if (rawConfig === null) {
-        return (
-            <p className="text-xs py-4 text-center" style={{color: colors.inactiveText}}>
-                {configError ? t["Failed to load config"] : t["Loading..."]}
-            </p>
-        );
+    if (target?.jsonc || rawConfig === null) {
+        return <ToolPaneUnavailable jsonc={target?.jsonc === true} configError={configError}/>;
     }
 
     const enabled = current !== "";
@@ -233,62 +224,17 @@ export default function ToolModelPane({
         }
     };
 
-    const row = (key: string, label: string, sub: string | undefined, selected: boolean, onClick: () => void) => (
-        <motion.button
-            key={key}
-            type="button"
-            disabled={busy || !enabled}
-            onClick={onClick}
-            {...(enabled && !busy ? whileHoverTap : {})}
-            className={`flex items-center justify-between gap-2 w-full px-2.5 py-2 rounded-[var(--radius-sm)] text-left transition-colors duration-[var(--duration-fast)] ${
-                enabled && !busy
-                    ? "cursor-pointer hover:bg-[var(--lum-row-hover)]"
-                    : "cursor-default"
-            }`}
-            style={{"--lum-row-hover": colors.hoverOverlay} as React.CSSProperties}
-        >
-            <span
-                className="min-w-0 flex-1 truncate leading-normal text-xs"
-                style={enabled ? undefined : {color: colors.inactiveText}}
-            >
-                {label}
-                {sub && (
-                    <span className="block text-2xs truncate leading-normal" style={{color: colors.inactiveText}}>
-                        {sub}
-                    </span>
-                )}
-            </span>
-            {selected && <AccentBadge label={t["Enabled"]}/>}
-        </motion.button>
-    );
-
     return (
         <div className="flex flex-col gap-2">
             <section className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-4 px-0.5">
-                    <div className="flex flex-col gap-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                            {spec.icon}
-                            <span className="text-xs font-medium">{t[spec.titleKey]}</span>
-                            {spec.experimental && (
-                                <span
-                                    className="px-1.5 py-0.5 rounded-full text-2xs leading-normal"
-                                    style={{background: colors.recessedBg, color: "var(--color-warning)"}}
-                                >
-                                    {t["Experimental"]}
-                                </span>
-                            )}
-                        </div>
-                        <p className="text-2xs leading-relaxed" style={{color: colors.inactiveText}}>
-                            {t[spec.descriptionKey]}
-                        </p>
-                    </div>
-                    <Switch
-                        checked={enabled}
-                        label={enabled ? t["Enabled"] : t["Disabled"]}
-                        onChange={toggle}
-                    />
-                </div>
+                <ToolPaneHeader
+                    icon={spec.icon}
+                    title={t[spec.titleKey]}
+                    description={t[spec.descriptionKey]}
+                    experimental={spec.experimental}
+                    enabled={enabled}
+                    onToggle={toggle}
+                />
                 {/* The judge's second switch: how WIDE the auto-approve
                  * threshold is. Disabled while the judge is off (the
                  * level stays stored, so re-enabling finds it). */}
@@ -331,12 +277,16 @@ export default function ToolModelPane({
                 <div className="flex flex-col">
                     {models?.map((m) => {
                         const key = `${m.providerID}/${m.modelID}`;
-                        return row(
-                            key,
-                            m.name ?? m.modelID,
-                            key,
-                            current === key,
-                            () => choose(key),
+                        return (
+                            <ToolPaneRow
+                                key={key}
+                                label={m.name ?? m.modelID}
+                                sub={key}
+                                selected={current === key}
+                                inactive={!enabled}
+                                disabled={busy || !enabled}
+                                onClick={() => choose(key)}
+                            />
                         );
                     })}
                 </div>

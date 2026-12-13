@@ -35,6 +35,7 @@ export type {
     OAuthAttemptStatus,
     OpencodeConfigEntry,
     OpencodePluginInfo,
+    WebSearchProviderInfo,
 } from "./wire.ts";
 
 /**

@@ -7,6 +7,7 @@ import {catalogApi, type CatalogApi} from "./catalog.ts";
 import {requestsApi, type RequestApi} from "./requests.ts";
 import {integrationsApi, type IntegrationApi} from "./integrations.ts";
 import {configApi, type ConfigApi} from "./config.ts";
+import {websearchApi, type WebSearchApi} from "./websearch.ts";
 import {fsApi, type FsApi} from "./fs.ts";
 
 /**
@@ -18,12 +19,13 @@ import {fsApi, type FsApi} from "./fs.ts";
  * the connection context hands to the app, typed as `Backend`, and what
  * every store, hook and component depends on.
  *
- * The two HOST-SPECIFIC domains on top of the contract —
- * `integrationsApi` (provider authentication) and `configApi` (config
- * documents, loaded plugins, MCP servers) — are OpenCode's own machinery
- * with no neutral shape yet (docs/BACKEND_CONTRACT.md §6). They stay on
- * this class, are reached only through `asOpenCode()` by the files on the
- * boundary test's allowlist, and are absent from `Backend`.
+ * The HOST-SPECIFIC domains on top of the contract —
+ * `integrationsApi` (provider authentication), `configApi` (config
+ * documents, loaded plugins, MCP servers) and `websearchApi` (the built-in
+ * search-provider registry) — are OpenCode's own machinery with no neutral
+ * shape yet (docs/BACKEND_CONTRACT.md §6). They stay on this class, are
+ * reached only through `asOpenCode()` by the files on the boundary test's
+ * allowlist, and are absent from `Backend`.
  *
  * Hand-rolled instead of using the SDK's runtime because the installed
  * server (v2.0.x) and the SDK's generated client drift on paths and body
@@ -37,6 +39,7 @@ import {fsApi, type FsApi} from "./fs.ts";
  *   requests.ts      — permission asks + forms (the server→user channels)
  *   integrations.ts  — provider auth (API keys, OAuth, credentials)  [host]
  *   config.ts        — config documents, loaded plugins, MCP servers  [host]
+ *   websearch.ts     — the built-in search-provider registry          [host]
  *   fs.ts            — location-confined reads + absolute-path writes
  *
  * The SDK is not used at all: its generated shapes drifted too, and
@@ -66,6 +69,7 @@ export interface OpenCodeBackend extends
     RequestApi,
     IntegrationApi,
     ConfigApi,
+    WebSearchApi,
     FsApi {}
 
 export class OpenCodeBackend extends ApiTransport implements Backend {
@@ -82,5 +86,6 @@ Object.assign(OpenCodeBackend.prototype, {
     ...requestsApi,
     ...integrationsApi,
     ...configApi,
+    ...websearchApi,
     ...fsApi,
 });

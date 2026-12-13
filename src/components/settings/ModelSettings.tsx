@@ -4,7 +4,6 @@ import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/p
 import {ArrowLeft, RefreshCw} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useScrollEdges, fadeClasses} from "../../hooks/useScrollEdges.ts";
-import {serializeConfigWrite} from "../../opencode/pluginConfigShared.ts";
 import type {Backend} from "../../backend/backend.ts";
 import {asOpenCode, type IntegrationInfo} from "../../backend/opencode/index.ts";
 import {useI18n} from "../../hooks/i18n.tsx";
@@ -16,7 +15,7 @@ import IconButton from "../ui/IconButton.tsx";
 import Hint from "../ui/Hint.tsx";
 import ExitPresence from "../ui/ExitPresence.tsx";
 import {useIntegrationOAuth} from "../../hooks/useIntegrationOAuth.ts";
-import {readGlobalConfig} from "../../opencode/configFiles.ts";
+import {readGlobalConfig, updateGlobalConfig} from "../../opencode/configFiles.ts";
 import {
     customProviderDefs,
     customProviderText,
@@ -28,6 +27,7 @@ import {
 } from "./modelConfig.ts";
 
 import ToolsPane from "./ToolModelPane.tsx";
+import WebSearchPane from "./WebSearchPane.tsx";
 import {JudgeAuditHistory} from "./JudgeAuditHistory.tsx";
 import ProviderDetail from "./ProviderDetail.tsx";
 import CustomProviderDetail from "./CustomProviderDetail.tsx";
@@ -191,34 +191,8 @@ export default function ModelSettings({
     }, [integrations, selected, disabledProviders]);
 
     // --- Custom-provider config writes (the old Custom tab's actions) ---
-
-    /** The shared save/remove pipeline: inside the shared config write
-     *  lock, RE-READ the document fresh and derive the new text from IT
-     *  (a genuine read→merge→write batch — the lumina-tools/office-tools
-     *  installers' batches serialize against it, and a concurrent edit
-     *  between our load and this write is merged instead of clobbered).
-     *  `build` returns the new document text, or null to refuse (JSONC).
-     *  Returns the error key for the form, or null on success. */
-    const writeCustomConfig = async (
-        build: (freshText: string) => string | null,
-    ): Promise<string | null> => {
-        if (!oc || !target) return "no-target";
-        try {
-            await serializeConfigWrite(async () => {
-                const doc = await readGlobalConfig(oc);
-                if (!doc) throw new Error("no-config-target");
-                const text = build(doc.text ?? "");
-                if (text === null) throw new Error("jsonc");
-                await oc.writeTextFile(doc.target.file, text);
-            });
-            return null;
-        } catch (e) {
-            logError(`Custom provider config write failed: ${e}`).catch(() => {});
-            return e instanceof Error && (e.message === "jsonc" || e.message === "no-config-target")
-                ? "jsonc"
-                : "io";
-        }
-    };
+    // Both go through updateGlobalConfig: the shared locked
+    // read→merge→write over the global document (opencode/configFiles.ts).
 
     const saveCustomDef = (def: CustomProviderDef) => {
         if (!oc || !target) return;
@@ -227,7 +201,7 @@ export default function ModelSettings({
             return;
         }
         setBusy(true);
-        writeCustomConfig((fresh) => customProviderText(fresh, def)).then((err) => {
+        updateGlobalConfig(oc, (fresh) => customProviderText(fresh, def), "custom provider").then((err) => {
             if (err === "jsonc") {
                 setActionError(t["The config file uses JSONC (comments) and cannot be edited here. Open it to edit manually."]);
             } else if (err !== null) {
@@ -244,7 +218,7 @@ export default function ModelSettings({
     const removeCustomDef = (id: string) => {
         if (!oc || !target) return;
         setBusy(true);
-        writeCustomConfig((fresh) => removeCustomProvider(fresh, id)).then((err) => {
+        updateGlobalConfig(oc, (fresh) => removeCustomProvider(fresh, id), "custom provider").then((err) => {
             if (err === "jsonc") {
                 setActionError(t["The config file uses JSONC (comments) and cannot be edited here. Open it to edit manually."]);
             } else if (err !== null) {
@@ -266,6 +240,7 @@ export default function ModelSettings({
         : selected.kind === "custom" ? `custom:${selected.id}`
         : selected.kind === "custom-new" ? "custom-new"
         : selected.kind === "vision" ? "vision"
+        : selected.kind === "websearch" ? "websearch"
         : "judge";
     const detailTitle =
         selected == null ? ""
@@ -273,6 +248,7 @@ export default function ModelSettings({
         : selected.kind === "custom" ? (selectedCustomDef?.name || selectedCustomDef?.id || "")
         : selected.kind === "custom-new" ? t["Add custom provider"]
         : selected.kind === "vision" ? t["Vision model"]
+        : selected.kind === "websearch" ? t["Web search"]
         : t["AI permission evaluation"];
 
     const detailNode: ReactNode = selected == null ? (
@@ -341,6 +317,17 @@ export default function ModelSettings({
             target={target}
             rawConfig={rawConfig}
             configError={configError}
+            onActionError={setActionError}
+            onBusyChange={setBusy}
+            onSaved={loadConfig}
+        />
+    ) : selected.kind === "websearch" ? (
+        <WebSearchPane
+            api={oc}
+            target={target}
+            rawConfig={rawConfig}
+            configError={configError}
+            integrations={integrations}
             onActionError={setActionError}
             onBusyChange={setBusy}
             onSaved={loadConfig}

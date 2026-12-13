@@ -17,8 +17,11 @@ import {
     parseOAuthInstructions,
     providerAvatarColor,
     providerModels,
+    readWebSearch,
     removeCustomProvider,
     validateCustomProvider,
+    WEBSEARCH_RANDOM,
+    writeWebSearch,
 } from "./modelConfig.ts";
 
 const def = {
@@ -403,4 +406,98 @@ test("parseLimitInput maps editor strings onto the required pair", () => {
     assert.deepEqual(parseLimitInput("200000", "32768"), {context: 200000, output: 32768});
     // Output alone is meaningless without a context window.
     assert.equal(parseLimitInput("", "4096"), null);
+});
+
+// --- Web search (the server's built-in `websearch` tool; config field) ---
+
+/** The raw config text with a given `websearch` value (undefined = absent). */
+function withWebSearch(value: unknown): string {
+    return JSON.stringify({$schema: "https://opencode.ai/config.json", ...(value === undefined ? {} : {websearch: value})});
+}
+
+test("readWebSearch reads every documented state of the field", () => {
+    assert.deepEqual(readWebSearch(""), {state: "unset"});
+    assert.deepEqual(readWebSearch("{}"), {state: "unset"});
+    assert.deepEqual(readWebSearch(withWebSearch(undefined)), {state: "unset"});
+    assert.deepEqual(readWebSearch(withWebSearch(false)), {state: "disabled"});
+    assert.deepEqual(readWebSearch(withWebSearch({provider: "tavily"})), {state: "provider", id: "tavily"});
+    // "random" is an ordinary provider id on the wire — the pane maps it
+    // to its own row.
+    assert.deepEqual(readWebSearch(withWebSearch({provider: WEBSEARCH_RANDOM})), {state: "provider", id: "random"});
+});
+
+test("readWebSearch reports shapes the server's schema rejects as invalid", () => {
+    // v2.0.11 accepts `false | {provider: string}` only. The server treats
+    // each of these as "no selection" — the pane shows the same state plus
+    // a notice instead of silently rewriting the file.
+    for (const value of [true, null, "tavily", [], {}, {provider: ""}, {provider: 7}, {providers: ["exa"]}]) {
+        assert.deepEqual(readWebSearch(withWebSearch(value)), {state: "invalid"}, JSON.stringify(value));
+    }
+});
+
+test("readWebSearch refuses text that is not plain JSON", () => {
+    assert.equal(readWebSearch("{\n  // a JSONC comment\n}"), null);
+    assert.equal(readWebSearch("not json"), null);
+});
+
+test("writeWebSearch writes the three documented values and preserves unrelated fields", () => {
+    const raw = JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        model: "anthropic/claude-sonnet-5-5",
+        provider: {"my-custom": {npm: "@ai-sdk/openai-compatible"}},
+        plugins: ["a", {package: "/x/y", options: {vision: {model: "a/b"}}}],
+    });
+    const unrelated = (text: string) => {
+        const parsed = JSON.parse(text) as Record<string, any>;
+        return {schema: parsed.$schema, model: parsed.model, provider: parsed.provider, plugins: parsed.plugins};
+    };
+
+    const disabled = writeWebSearch(raw, {state: "disabled"})!;
+    assert.deepEqual(JSON.parse(disabled).websearch, false);
+    assert.deepEqual(unrelated(disabled), unrelated(raw));
+
+    const picked = writeWebSearch(raw, {state: "provider", id: "tavily"})!;
+    assert.deepEqual(JSON.parse(picked).websearch, {provider: "tavily"});
+    assert.deepEqual(unrelated(picked), unrelated(raw));
+
+    const automatic = writeWebSearch(raw, {state: "provider", id: WEBSEARCH_RANDOM})!;
+    assert.deepEqual(JSON.parse(automatic).websearch, {provider: "random"});
+});
+
+test("writeWebSearch unset removes the field and replaces any previous value", () => {
+    // Off → on with nothing to restore writes "unset": the field goes away
+    // entirely, never `true` or `{}`.
+    const off = writeWebSearch(withWebSearch(false), {state: "unset"})!;
+    assert.equal("websearch" in JSON.parse(off), false);
+    const picked = writeWebSearch(withWebSearch({provider: "exa"}), {state: "provider", id: "parallel"})!;
+    assert.deepEqual(JSON.parse(picked).websearch, {provider: "parallel"});
+    // An unrecognized hand-written value is replaced wholesale — no
+    // leftover sub-key survives the rewrite.
+    const healed = writeWebSearch(withWebSearch({provider: "exa", extra: 1}), {state: "provider", id: "exa"})!;
+    assert.deepEqual(JSON.parse(healed).websearch, {provider: "exa"});
+});
+
+test("writeWebSearch creates the field in an absent or empty document", () => {
+    // "" is the installer's "file does not exist yet" — it must read as an
+    // empty document, not as unparseable text.
+    const fromEmpty = writeWebSearch("", {state: "provider", id: "tavily"})!;
+    assert.deepEqual(JSON.parse(fromEmpty), {websearch: {provider: "tavily"}});
+    assert.equal(writeWebSearch("", {state: "unset"}), JSON.stringify({}, null, 2));
+});
+
+test("writeWebSearch refuses text that is not plain JSON", () => {
+    assert.equal(writeWebSearch("{\n  // a JSONC comment\n}", {state: "disabled"}), null);
+    assert.equal(writeWebSearch("not json", {state: "disabled"}), null);
+});
+
+test("web search reads back whatever writeWebSearch wrote", () => {
+    const choices = [
+        {state: "disabled"},
+        {state: "provider", id: "tavily"},
+        {state: "provider", id: WEBSEARCH_RANDOM},
+    ] as const;
+    for (const choice of choices) {
+        assert.deepEqual(readWebSearch(writeWebSearch("{}", choice)!), choice);
+    }
+    assert.deepEqual(readWebSearch(writeWebSearch(withWebSearch(false), {state: "unset"})!), {state: "unset"});
 });

@@ -130,3 +130,27 @@ test("info reads the backend's own version report", async (t) => {
     const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
     assert.deepEqual(await api.info(), {version: "2.0.11", pid: 1});
 });
+
+// --- web search providers (the host-specific registry) ---------------------
+
+test("listWebSearchProviders unwraps the {location, data} reply and passes an empty list through", async (t) => {
+    // The first reply is the server's warmup answer; the adapter must not
+    // retry, drop or synthesize anything — the caller owns the re-check.
+    const urls = scriptFetch(t, [
+        {body: {location: {directory: "/home/me/proj"}, data: []}},
+        {body: {location: {directory: "/home/me/proj"}, data: [{id: "exa", name: "Exa"}, {id: "tavily", name: "Tavily"}]}},
+    ]);
+    const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
+    assert.deepEqual(await api.listWebSearchProviders(), []);
+    assert.deepEqual(await api.listWebSearchProviders(), [{id: "exa", name: "Exa"}, {id: "tavily", name: "Tavily"}]);
+    assert.deepEqual(urls, [
+        "http://127.0.0.1:4096/api/websearch/provider",
+        "http://127.0.0.1:4096/api/websearch/provider",
+    ]);
+});
+
+test("listWebSearchProviders falls back to an empty list when the reply carries no data", async (t) => {
+    scriptFetch(t, [{body: {location: {directory: "/home/me/proj"}}}]);
+    const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
+    assert.deepEqual(await api.listWebSearchProviders(), []);
+});

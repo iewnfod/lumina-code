@@ -120,6 +120,15 @@ export interface OpencodePluginInfo {
     state: {status: "active" | "failed"; error?: string; ref?: string};
 }
 
+/** `GET /api/websearch/provider` data entry — one REGISTERED search
+ *  provider of the server's built-in `websearch` tool (v2.0.11:
+ *  exa / firecrawl / parallel / tavily / tinyfish). The list is the
+ *  whole registry, sorted by name; it says nothing about credentials. */
+export interface WebSearchProviderInfo {
+    id: string;
+    name: string;
+}
+
 /** `GET /api/mcp` data entry — one MCP server from the effective config
  *  (server v2.0.11; DISABLED servers are listed too, as status
  *  "disabled" — curl-verified). The config-level toggle is

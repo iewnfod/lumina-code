@@ -716,7 +716,10 @@ src/
 │       │                  #   commands/switches) + requests.ts (permissions/
 │       │                  #   forms/saved) + integrations.ts (auth/OAuth/
 │       │                  #   credentials) + config.ts (config/plugins/mcp) +
-│       │                  #   fs.ts (location-confined reads, absolute writes).
+│       │                  #   websearch.ts (the built-in search-provider
+│       │                  #   registry — v2.0.11's five providers; the
+│       │                  #   first call per server answers []) + fs.ts
+│       │                  #   (location-confined reads, absolute writes).
 │       │                  #   Each domain exports `export interface XxxApi` +
 │       │                  #   a ThisType<ApiTransport>-bound method object;
 │       │                  #   index.ts merges the interfaces onto the class
@@ -823,9 +826,14 @@ src/
 │   │                      #   readGlobalConfig — the ONE discovery+read step
 │   │                      #   (listConfigEntries → target → name → readTextFile)
 │   │                      #   every server-config editor shares (ModelSettings,
-│   │                      #   SystemPromptSection; the writes ride
-│   │                      #   pluginConfigShared's serializeConfigWrite lock).
-│   │                      #   node-testable via a fake api.
+│   │                      #   SystemPromptSection) — and updateGlobalConfig,
+│   │                      #   the ONE locked read→merge→write over that
+│   │                      #   document (pluginConfigShared's
+│   │                      #   serializeConfigWrite; re-reads INSIDE the lock,
+│   │                      #   a failed read never reaches the builder) behind
+│   │                      #   the custom-provider saves and the web-search
+│   │                      #   field.
+│   │                      #   node-testable via a fake api (configFiles.test.ts).
 │   ├── serverAuth.ts     # The shared lumina-code-server ACCOUNT flow — the ONE
 │   │                      #   sign-in/sign-out implementation behind the
 │   │                      #   settings' Server pane (desktop) and the mobile
@@ -4475,16 +4483,26 @@ src/
     │                      #   official providers, the cube for custom
     │                      #   ones), useModelsList (the cancel-safe
     │                      #   listModels effect ToolModelPane and
-    │                      #   ProviderDetail both ran).
+    │                      #   ProviderDetail both ran), and the TOOL-PANE
+    │                      #   pieces every tool settings page is built from
+    │                      #   (split out of ToolModelPane when WebSearchPane
+    │                      #   needed the same shapes): ToolPaneHeader (icon +
+    │                      #   title + Experimental pill + description + the
+    │                      #   feature switch), ToolPaneRow (one selectable
+    │                      #   list row — the label greys while the feature is
+    │                      #   OFF; the button also stops taking input
+    │                      #   mid-save) and ToolPaneUnavailable (JSONC /
+    │                      #   document not loaded).
     ├── ToolModelPane.tsx # One "pick a model to enable a feature" pane —
     │                      #   the parameterized form (feature: "vision" |
     │                      #   "judge") of what the old single Tools page
-    │                      #   crowded together, now INSTANTIATED TWICE as
-    │                      #   the provider nav rail's two fixed bottom
-    │                      #   entries (识图模型 ScanEye / AI 权限评估
-    │                      #   ShieldCheck), each its own page: picker
-    │                      #   rows + a switch where "on" = a model is
-    │                      #   selected. The FEATURES table fixes what the
+    │                      #   crowded together, INSTANTIATED TWICE under
+    │                      #   the provider nav rail's fixed bottom Tools
+    │                      #   group (识图模型 ScanEye / AI 权限评估
+    │                      #   ShieldCheck, beside WebSearchPane), each its
+    │                      #   own page: picker rows + a switch where "on" =
+    │                      #   a model is selected (header/row/unavailable
+    │                      #   chrome shared via modelSettingsChrome.tsx). The FEATURES table fixes what the
     │                      #   two instances differ in — icon/titles, the
     │                      #   picker's model filter (vision-capable only
     │                      #   vs ANY model — the judge description nudges
@@ -4512,6 +4530,43 @@ src/
     │                      #   while the judge is off, the stored level kept
     │                      #   across off/on. The ToolsTab file
     │                      #   it replaces is DELETED.
+    ├── WebSearchPane.tsx  # The「网页搜索」tool pane — the nav rail's THIRD
+    │                      #   Tools entry, the same shape as ToolModelPane
+    │                      #   (the shared ToolPane* chrome) over a different
+    │                      #   subject: web search is the SERVER's built-in
+    │                      #   tool (`opencode.tool.websearch`, v2.0.11), so
+    │                      #   its setting is the top-level `websearch` field
+    │                      #   of the global opencode.json — `false`, or
+    │                      #   `{provider: <id> | "random"}` — written through
+    │                      #   updateGlobalConfig, never the plugin installer.
+    │                      #   THREE states, one row each (readWebSearch /
+    │                      #   writeWebSearch, modelConfig.ts):「未设置」(the
+    │                      #   field is absent — the tool stays available and
+    │                      #   the server asks the user to pick a provider
+    │                      #   through an in-chat form on the AI's first
+    │                      #   search; the row exists so the pane never shows
+    │                      #   "off" for a tool that is on), off (`false`: the
+    │                      #   server drops the tool from model requests; on
+    │                      #   again restores the last pick seen in this
+    │                      #   mount, else unset), and a provider — a fixed
+    │                      #   id, or "random" (「自动」, fails over on a rate
+    │                      #   limit). The rows come from the SERVER's registry
+    │                      #   (listWebSearchProviders — five providers on
+    │                      #   v2.0.11, each answering without a key; the
+    │                      #   empty FIRST answer is the registry's warmup,
+    │                      #   re-checked once after 400ms — the BranchPicker
+    │                      #   precedent), never a list baked into the app; a
+    │                      #   configured id the registry does not carry keeps
+    │                      #   a row of its own (the raw id — a hand-written
+    │                      #   value is shown as it is, never rewritten).
+    │                      #   Credentials are reported, not managed: a
+    │                      #   「已连接」badge, or the env var that would
+    │                      #   connect the provider (its ProviderDetail page
+    │                      #   owns the key). SCOPE: the GLOBAL document — a
+    │                      #   project config's own `websearch` outranks it
+    │                      #   (the footer says so), and the provider the AI
+    │                      #   picked inside the tool's form lives in the
+    │                      #   server's database with no read endpoint.
     ├── ProviderDetail.tsx # One OFFICIAL provider's detail page (the
     │                      #   provider-nav redesign): header (avatar +
     │                      #   name + the Connected badge (env ones hint
@@ -4619,9 +4674,10 @@ src/
     │                      #   two identical inline copies before).
     ├── ProviderNavRail.tsx # The Model pane's provider NAV RAIL — the grouped
     │                      #   rows (connected providers with status dots,
-    │                      #   custom providers, the fixed two-entry Tools
-    │                      #   group: 识图模型 + AI 权限评估, each a
-    │                      #   ToolModelPane page) shared by
+    │                      #   custom providers, the fixed three-entry Tools
+    │                      #   group: 识图模型 + AI 权限评估 — each a
+    │                      #   ToolModelPane page — and 网页搜索, a
+    │                      #   WebSearchPane page) shared by
     │                      #   BOTH layouts (the desktop rail + the phone root
     │                      #   page); NavSelection lives here. Extracted from
     │                      #   ModelSettings when the pane slimmed to shell +
@@ -4631,17 +4687,18 @@ src/
     │                      #   rail lists only CONFIGURED providers —
     │                      #   connected official integrations under
     │                      #   「供应商」, opencode.json entries under
-    │                      #   「自定义供应商」, the Tools entry at the
+    │                      #   「自定义供应商」, the Tools entries at the
     │                      #   bottom — while the full catalog moved into
     │                      #   AddProviderModal; the right pane is the
     │                      #   selected provider's detail (ProviderDetail
     │                      #   / CustomProviderDetail / ToolModelPane —
-    │                      #   vision or judge by NavSelection). The
-    │                      #   shell owns the data loads (integrations +
-    │                      #   global config), the shared action state
-    │                      #   (busy / actionError), the custom-provider
-    │                      #   config writes and the default selection
-    │                      #   (first connected provider). PHONE layout:
+    │                      #   vision or judge — or WebSearchPane by
+    │                      #   NavSelection). The shell owns the data loads
+    │                      #   (integrations + global config), the shared
+    │                      #   action state (busy / actionError), the
+    │                      #   custom-provider config writes (via
+    │                      #   configFiles.updateGlobalConfig) and the
+    │                      #   default selection (first connected provider). PHONE layout:
     │                      #   the rail becomes the page and a selection
     │                      #   PUSHES the detail as a sliding page
     │                      #   (.lum-m-page-in, SettingsPage's pattern;
@@ -4771,7 +4828,12 @@ src/
     │                      #   context alone) and vision as
     │                      #   `modalities.input` (["text","image"] /
     │                      #   ["text"]; unset = the package default, image
-    │                      #   on both) —
+    │                      #   on both) — plus the top-level `websearch`
+    │                      #   field's pure read/write helpers
+    │                      #   (readWebSearch / writeWebSearch /
+    │                      #   WEBSEARCH_RANDOM — false | {provider} |
+    │                      #   unset, preserving unrelated fields; invalid
+    │                      #   shapes surfaced instead of rewritten) —
     │                      #   (globalConfigTarget itself lives in
     │                      #   opencode/configFiles.ts; the custom-tools
     │                      #   twin toolPluginConfig.ts also lives in

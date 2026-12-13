@@ -268,6 +268,7 @@ the allowlist in §10 exists. Each is a design question for milestone 4.
 | MCP servers | `listMcpServers()` | `opencode/useExtensions.ts` | The status shape is OpenCode's; toggling is a config-document rewrite. |
 | Provider authentication | `listIntegrations()`, `connectIntegrationKey()`, `deleteCredential()`, `activateCredential()` | `components/settings/ModelSettings.tsx`, `components/settings/ProviderDetail.tsx` | The integrations catalog (key / env / OAuth methods) is OpenCode's. |
 | Browser OAuth | `startIntegrationOAuth()`, `getIntegrationOAuthStatus()`, `cancelIntegrationOAuth()` | `hooks/useIntegrationOAuth.ts` | The backend listens on the loopback redirect. |
+| Web search providers | `listWebSearchProviders()` | `components/settings/WebSearchPane.tsx` | The registry of the server's built-in `websearch` tool is OpenCode's (five providers on v2.0.11), and the choice is a config-document edit. The list is the whole registry — credentials are read from the integrations catalog. The provider the AI picks inside the tool's own in-chat form is stored in the server's database, not the config file, and has no read endpoint: the pane shows the config file's value only. |
 | Raw connection coordinates | `baseUrl`, `authorization` | `hooks/useServerFrp.ts` | Remote access registers the backend's own password and port with lumina-code-server. |
 | Process lifecycle | `invoke("opencode_start")`, `listen("opencode-status")` | `src/backend/opencode/useOpenCode.ts` | The Rust shell spawns and supervises the sidecar. |
 
@@ -282,11 +283,15 @@ Beyond methods, these OpenCode MECHANISMS are still driven from the frontend
 edits): installing the lumina-tools and office-tools plugins, defining the
 helper agents (`lumina-daily`, `lumina-permission-judge`, `lumina-vision`) and
 the managed slash commands (`/mcp`, `/plugin`), the permission-mode
-fingerprints (`opencode/permissionModes.ts`), custom providers
-(`components/settings/modelConfig.ts`), plugin and MCP toggles
+fingerprints (`opencode/permissionModes.ts`), custom providers and the
+web-search provider choice (the top-level `websearch` field — both in
+`components/settings/modelConfig.ts`), plugin and MCP toggles
 (`opencode/pluginsMcp.ts`), and Lumina's OWN settings — the custom system
 prompt, the vision model and the judge model — which live inside the
-lumina-tools plugin entry of `opencode.json`.
+lumina-tools plugin entry of `opencode.json`. Custom providers and the
+web-search field share one locked read→merge→write (`updateGlobalConfig`,
+`opencode/configFiles.ts`); the others run their own batches under the same
+config write lock.
 
 ## 7. What OpenCode provides today
 
@@ -364,6 +369,8 @@ layer and move behind the adapter in milestone 2 unless noted.
 | 7 | Session `metadata` is CREATE-ONLY: a PATCH silently drops it | `opencode/sessionRegistry.ts`, `opencode/sessionWhitelistSync.ts` (a shared whitelist file) | product semantics — keep |
 | 8 | A config write takes ~1–2s to hot-reload; asserting right after a write can evaluate against the stale ruleset | `opencode/permissionJudgeRunner.ts`, `hooks/usePermissionsPanel.ts` | milestone 2 |
 | 9 | Shell commands run through the user's LOGIN SHELL; argv-style arguments are ignored | the five `spawnShell` callers compose dialect-neutral commands | contract rule (§5.6) |
+| 10 | `GET /api/websearch/provider` answers `[]` on the first call per server while the registry lazily initializes (~250 ms on v2.0.11) | `components/settings/WebSearchPane.tsx` (re-check once) | milestone 2 |
+| 11 | `POST /api/session/{id}/permission` answers `deny` on a session's FIRST TWO evaluations, whatever the action — a warmup artifact, not a policy verdict | no runtime consumer (the tool path asserts long after a session's services are warm); every SPIKE over this endpoint must discard two evaluations first | probe-only — keep |
 
 Already absorbed inside the transport and invisible to the domain layer: the
 `{"data": …}` and `{location, data}` envelopes, the bracket-form
@@ -409,12 +416,13 @@ forbids. Every rule was verified to fail on a planted violation of its own.
 
 ### Allowlist — the remaining coupling
 
-23 files (19 source, 4 test). `HOST_SPECIFIC` in the guard is the source of
-truth; this table mirrors it.
+25 files (20 source, 5 test). `HOST_SPECIFIC` in the guard is the
+source of truth; this table mirrors it.
 
 | File | Reason |
 |---|---|
-| `src/opencode/configFiles.ts` | global config target discovery |
+| `src/opencode/configFiles.ts` | global config target discovery + the shared locked config write |
+| `src/opencode/configFiles.test.ts` | tests the locked config write against a real adapter instance |
 | `src/opencode/useLuminaTools.ts` | installs the lumina-tools plugin + config entry |
 | `src/opencode/useOfficeTools.ts` | installs the office-tools plugin + config entry |
 | `src/opencode/useExtensions.ts` | plugin / MCP lists and toggles |
@@ -435,6 +443,7 @@ truth; this table mirrors it.
 | `src/components/settings/modelConfig.ts` | pure merge logic over the integrations catalog and config documents |
 | `src/components/settings/modelConfig.test.ts` | tests `modelConfig.ts` against the wire shapes |
 | `src/components/settings/ToolModelPane.tsx` | saves the vision / judge model into the plugin options |
+| `src/components/settings/WebSearchPane.tsx` | reads the search-provider registry, saves the web-search setting into the config document |
 | `src/components/settings/SystemPromptSection.tsx` | saves the system prompt into the plugin options |
 | `src/components/settings/ExtensionsSettings.tsx` | renders the plugin / MCP lists (`useExtensions`) |
 

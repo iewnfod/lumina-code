@@ -394,6 +394,16 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "Adds a vision tool that text-only models can call to see images": "提供识图工具：纯文字模型可以调用它查看图片",
     "No vision-capable models found": "没有支持图片输入的模型",
     "Custom tools are stored in the global OpenCode config": "自定义工具保存在 OpenCode 全局配置中",
+    // --- Web search（服务端内置的网页搜索工具；模型设置 → 工具） ---
+    "Web search": "网页搜索",
+    "Lets the AI search the web for up-to-date information": "让 AI 搜索网页，获取最新信息",
+    "The AI asks you to pick a provider on its first search": "AI 首次搜索时会让你选择供应商",
+    "Picks an available provider and switches when one is rate-limited": "从可用供应商中自动选择，被限流时切换",
+    "Failed to load search providers": "加载搜索供应商失败",
+    "No search providers found": "未找到搜索供应商",
+    "Stored in the global OpenCode config; a project config's own setting takes precedence":
+        "保存在 OpenCode 全局配置中；项目配置中的同名设置优先",
+    "Unrecognized value — treated as not set": "无法识别的值，按未设置处理",
     // --- Office tools（office-tools 插件 + 文档预览） ---
     "Write document": "生成文档",
     "Read document": "读取文档",
