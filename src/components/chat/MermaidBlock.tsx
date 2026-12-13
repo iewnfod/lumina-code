@@ -7,6 +7,7 @@ import {usePhoneLayout} from "../../hooks/useLayoutMode.ts";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
 import Hint from "../ui/Hint.tsx";
 import Modal from "../ui/Modal.tsx";
+import CodeBlockCard, {CODE_BLOCK_ACTION_BTN_CLASS} from "./CodeBlockCard.tsx";
 import CopyButton from "./CopyButton.tsx";
 import {peekCachedMermaid, renderMermaid} from "./mermaidRenderer.ts";
 import {
@@ -38,9 +39,6 @@ import {
  *   synchronously from the LRU cache on remounts); a genuinely invalid
  *   diagram shows a concise error bar above the raw source.
  */
-
-const ACTION_BTN_CLASS =
-    "h-6 w-6 inline-flex items-center justify-center rounded-[var(--radius-xs)] lum-wash cursor-pointer select-none opacity-65 hover:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed transition-opacity duration-[var(--duration-fast)] ease-[var(--ease-glass)]";
 
 const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; live: boolean}) {
     const colors = useColors();
@@ -139,37 +137,24 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
     };
 
     return (
-        <div
+        <CodeBlockCard
+            title="Mermaid"
             className="lum-md-mermaid"
-            style={{
-                background: colors.recessedBg,
-                border: `1px solid ${colors.glassBorder}`,
-            }}
-        >
-            <div
-                className="flex items-center justify-between gap-2 px-3 h-8"
-                style={{
-                    borderBottom: `1px solid ${colors.glassBorder}`,
-                    background: "var(--lum-neutral-wash)",
-                }}
-            >
-                <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-2xs font-medium tracking-wide opacity-60 select-none">
-                        Mermaid
+            meta={
+                live && svg === null && code.trim() !== "" ? (
+                    <span className="text-2xs opacity-45 truncate">
+                        {t["Rendering diagram..."]}
                     </span>
-                    {live && svg === null && code.trim() !== "" && (
-                        <span className="text-2xs opacity-45 truncate">
-                            {t["Rendering diagram..."]}
-                        </span>
-                    )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
+                ) : null
+            }
+            actions={
+                <>
                     {svg !== null && (
                         <>
                             <Hint label={view === "diagram" ? t["View source"] : t["View diagram"]}>
                                 <button
                                     type="button"
-                                    className={ACTION_BTN_CLASS}
+                                    className={CODE_BLOCK_ACTION_BTN_CLASS}
                                     aria-label={view === "diagram" ? t["View source"] : t["View diagram"]}
                                     onClick={() => setView((v) => (v === "diagram" ? "code" : "diagram"))}
                                 >
@@ -181,7 +166,7 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                             <Hint label={t["Expand diagram"]}>
                                 <button
                                     type="button"
-                                    className={ACTION_BTN_CLASS}
+                                    className={CODE_BLOCK_ACTION_BTN_CLASS}
                                     aria-label={t["Expand diagram"]}
                                     onClick={openExpanded}
                                 >
@@ -193,10 +178,11 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                     <CopyButton
                         copied={copied}
                         onCopy={() => void copy(code)}
-                        className={`${ACTION_BTN_CLASS}${copied ? " opacity-100" : ""}`}
+                        className={`${CODE_BLOCK_ACTION_BTN_CLASS}${copied ? " opacity-100" : ""}`}
                     />
-                </div>
-            </div>
+                </>
+            }
+        >
 
             {error !== null && (
                 <div
@@ -233,7 +219,7 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                     />
                 )
             ) : (
-                <pre className="lum-md-mermaid-code">
+                <pre className="lum-md-code-pre">
                     <span
                         ref={codeEdges.ref}
                         onScroll={codeEdges.onScroll}
@@ -258,7 +244,7 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                         <Hint label={t["Zoom out"]}>
                             <button
                                 type="button"
-                                className={ACTION_BTN_CLASS}
+                                className={CODE_BLOCK_ACTION_BTN_CLASS}
                                 aria-label={t["Zoom out"]}
                                 disabled={zoom <= MERMAID_ZOOM_MIN}
                                 onClick={() => setZoom((z) => clampMermaidZoom(z - MERMAID_ZOOM_STEP))}
@@ -278,7 +264,7 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                         <Hint label={t["Zoom in"]}>
                             <button
                                 type="button"
-                                className={ACTION_BTN_CLASS}
+                                className={CODE_BLOCK_ACTION_BTN_CLASS}
                                 aria-label={t["Zoom in"]}
                                 disabled={zoom >= MERMAID_ZOOM_MAX}
                                 onClick={() => setZoom((z) => clampMermaidZoom(z + MERMAID_ZOOM_STEP))}
@@ -290,7 +276,7 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                     <CopyButton
                         copied={copied}
                         onCopy={() => void copy(code)}
-                        className={`${ACTION_BTN_CLASS}${copied ? " opacity-100" : ""}`}
+                        className={`${CODE_BLOCK_ACTION_BTN_CLASS}${copied ? " opacity-100" : ""}`}
                     />
                 </div>
                 <div
@@ -312,7 +298,7 @@ const MermaidBlock = memo(function MermaidBlock({code, live}: {code: string; liv
                     </div>
                 </div>
             </Modal>
-        </div>
+        </CodeBlockCard>
     );
 });
 

@@ -13,7 +13,7 @@ export default function CopyButton({copied, onCopy, className, hintClassName}: {
     copied: boolean;
     onCopy: () => void;
     /** The button's full class list — size/rounding/wash/reveal policy
-     *  differ per host (always-on vs hover-revealed vs .lum-md-copy). */
+     *  differ per host (always-on, hover-revealed, or CodeBlockCard header). */
     className: string;
     /** Sizing/offset classes for the Hint trigger wrapper. */
     hintClassName?: string;

@@ -3707,14 +3707,12 @@ src/
     │   │                  #   tail chunk re-parses per streamed delta) and gates
     │   │                  #   the CSS entrance fade to `live` (streaming)
     │   │                  #   messages — see markdownBlocks.ts + main.css.
-    │   │                  #   Code blocks carry a floating COPY chip
-    │   │                  #   (top-right, host-span anchored, elevated
-    │   │                  #   surface + reveal ladder in main.css):
-    │   │                  #   mdCodeText.ts (pure, node-testable)
-    │   │                  #   extracts the raw text lazily at click and
-    │   │                  #   its `mdCodeLanguage` detects ```mermaid
-    │   │                  #   fences so MdPre dispatches them to
-    │   │                  #   MermaidBlock (keeping MdCodeBlock's hooks
+    │   │                  #   Fenced blocks dispatch from MdPre via
+    │   │                  #   mdCodeText.ts (pure, node-testable: raw text +
+    │   │                  #   `mdCodeLanguage`): ```mermaid renders through
+    │   │                  #   MermaidBlock and every other fence renders
+    │   │                  #   through CodeBlock, both sharing CodeBlockCard's
+    │   │                  #   Recessed card chrome + header bar (hooks stay
     │   │                  #   isolated; MarkdownLiveContext passes the
     │   │                  #   streaming flag without breaking chunk
     │   │                  #   memoization).
@@ -3746,6 +3744,29 @@ src/
     │   │                  #   to a single chunk). Chunks freeze once a later
     │   │                  #   chunk exists, which is what per-chunk memoization
     │   │                  #   relies on. node-testable.
+    │   ├── CodeBlockCard.tsx # Shared Recessed card shell + 32px header bar +
+    │   │                  #   CODE_BLOCK_ACTION_BTN_CLASS used by both
+    │   │                  #   CodeBlock and MermaidBlock (one single source
+    │   │                  #   for fenced-block border, radius, wash and button
+    │   │                  #   chrome).
+    │   ├── CodeBlock.tsx + codeHighlightSupport.ts # Syntax-highlighted fenced
+    │   │                  #   code blocks (all non-Mermaid fences). Renders
+    │   │                  #   inside CodeBlockCard with the formatted language
+    │   │                  #   label (or localized "Plain text") on the left,
+    │   │                  #   CopyButton on the right, and a non-selectable
+    │   │                  #   line-number gutter beside an independently
+    │   │                  #   horizontally scrolling code pane. Blocks
+    │   │                  #   exceeding CODE_BLOCK_MAX_LINES (20) clamp inline
+    │   │                  #   height (vertical scroll with conditional edge
+    │   │                  #   fades) and add a Mermaid-style expand button
+    │   │                  #   opening a full-code Modal viewer. Reuses
+    │   │                  #   @git-diff-view/react's bundled lowlight engine
+    │   │                  #   (zero new deps) converting HAST to React spans
+    │   │                  #   with GitHub Light/Dark `.hljs-*` tokens in
+    │   │                  #   main.css (matching DiffViewBody). codeHighlight-
+    │   │                  #   Support.ts is pure + node-tested (display names,
+    │   │                  #   alias fallbacks, line counting/formatting,
+    │   │                  #   size/line bounds, safe fallback).
     │   ├── MermaidBlock.tsx + mermaidRenderer.ts + mermaidSupport.ts # Lazy
     │   │                  #   Mermaid v11 renderer for ```mermaid fenced
     │   │                  #   blocks. mermaidSupport.ts is pure + node-tested
@@ -3758,7 +3779,7 @@ src/
     │   │                  #   suppressErrorRendering:true, light/dark theme,
     │   │                  #   bundled Noto Sans font stack), and serves
     │   │                  #   synchronous cache hits on remount. MermaidBlock
-    │   │                  #   renders a Recessed card with source/diagram
+    │   │                  #   rides CodeBlockCard with source/diagram
     │   │                  #   toggle, CopyButton, zoomable Modal viewer
     │   │                  #   (holding the inline SVG unmounted while open +
     │   │                  #   through Modal's exit to prevent `<marker id>`

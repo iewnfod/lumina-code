@@ -501,7 +501,10 @@ const enUs = {
     "Creating repository...": "Creating repository...",
     "Ignore Risk and Continue": "Ignore Risk and Continue",
     "Failed to create repository": "Failed to create repository",
-    // --- Markdown · Mermaid diagrams (MermaidBlock) ---
+    // --- Markdown · Code blocks & Mermaid diagrams (CodeBlock / MermaidBlock) ---
+    "Plain text": "Plain text",
+    "Expand code": "Expand code",
+    "{n} lines": "{n} lines",
     "View source": "View source",
     "View diagram": "View diagram",
     "Expand diagram": "Expand diagram",

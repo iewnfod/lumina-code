@@ -9,7 +9,6 @@ import rehypeKatex from "rehype-katex";
 import {rehypeInlineStyles} from "./rehypeStyles.ts";
 import {openExternalUrl} from "../../lib/openExternal.ts";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
-import {useCopy} from "../../hooks/useCopy.ts";
 import {isOfficeDocument} from "../../opencode/docstruct.ts";
 import {requestStatsDocumentDrill} from "../../hooks/useStatsPanelMode.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
@@ -17,8 +16,8 @@ import {splitMarkdownBlocks} from "./markdownBlocks.ts";
 import {normalizeMathDelimiters} from "./markdownMath.ts";
 import {mdCodeLanguage, mdCodeText} from "./mdCodeText.ts";
 import {isMermaidLanguage} from "./mermaidSupport.ts";
+import CodeBlock from "./CodeBlock.tsx";
 import MermaidBlock from "./MermaidBlock.tsx";
-import CopyButton from "./CopyButton.tsx";
 
 /**
  * Markdown renderer for assistant text. Scoped styles live under `.lum-md`
@@ -65,54 +64,18 @@ import CopyButton from "./CopyButton.tsx";
  * on intermediate syntax errors, without breaking MarkdownBlock's memo. */
 const MarkdownLiveContext = createContext(false);
 
-// Code blocks: the PRE keeps its wash/radius/padding (chrome) and this
-// SPAN (display: block via CSS — a div would be invalid inside pre) is
-// the horizontal scroller wearing the CONDITIONAL fades — a block that
-// fits its column renders mask-free; each side fades only while code is
-// actually hidden beyond it.
-//
-// The COPY affordance: MdCodeBlock wraps everything in a host span
-// (.lum-md-pre-host, display:block + relative) so the floating button
-// can live OUTSIDE the pre — Hint's trigger wrapper is a div, which
-// must not enter pre (phrasing content only). The button fades in on
-// host hover and copies the code's raw text (mdCodeText extracts it
-// lazily at click time, so streaming renders never pay for it), with
-// the shared useCopy ✓ linger. The chip's chrome (elevated surface,
-// reveal ladder, translateZ compositing for WebKitGTK) lives with the
-// other .lum-md styles in main.css.
-function MdCodeBlock({children}: {children?: ReactNode}) {
-    const edges = useScrollEdges<HTMLSpanElement>();
-    const {copied, copy} = useCopy();
-    return (
-        <span className="lum-md-pre-host">
-            <pre>
-                <span
-                    ref={edges.ref}
-                    onScroll={edges.onScroll}
-                    className={`lum-md-pre-scroll${fadeClasses(edges)}`}
-                >
-                    {children}
-                </span>
-            </pre>
-            <CopyButton
-                copied={copied}
-                onCopy={() => void copy(mdCodeText(children))}
-                className={`lum-md-copy${copied ? " copied" : ""}`}
-            />
-        </span>
-    );
-}
-
 // Dispatches ```mermaid fences to MermaidBlock and everything else to
-// MdCodeBlock. Kept hook-free except for the static context read so a
-// streaming fence transitioning from ``` to ```mermaid never changes
-// hook count.
+// CodeBlock (both share CodeBlockCard's Recessed header/border chrome).
+// Kept hook-free except for the static context read so a streaming fence
+// transitioning from ``` to ```mermaid never changes hook count.
 function MdPre({children}: {children?: ReactNode}) {
     const live = useContext(MarkdownLiveContext);
-    if (isMermaidLanguage(mdCodeLanguage(children))) {
-        return <MermaidBlock code={mdCodeText(children)} live={live}/>;
+    const language = mdCodeLanguage(children);
+    const code = mdCodeText(children);
+    if (isMermaidLanguage(language)) {
+        return <MermaidBlock code={code} live={live}/>;
     }
-    return <MdCodeBlock>{children}</MdCodeBlock>;
+    return <CodeBlock code={code} language={language}/>;
 }
 
 // Tables: chrome/scroller split (the fade-system rule — masks multiply

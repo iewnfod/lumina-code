@@ -574,39 +574,15 @@ button.lum-md-doc:focus-visible {
     padding: 0.15em 0.4em;
     border-radius: var(--radius-xs);
 }
-/* The MdPre host span (Markdown.tsx) — the block-level wrapper carrying
- * the position context for the floating copy chip, plus the block's
- * margin. The margin deliberately lives HERE, not on the pre: a child's
- * vertical margins collapse out of an unpadded host and would skew the
- * chip's absolute anchor. */
-.lum-md .lum-md-pre-host {
-    display: block;
-    position: relative;
-    margin: 0.6em 0;
-}
-/* The copy chip's Hint trigger wrapper (HeroUI's Tooltip.Trigger div) rides
- * AFTER the pre inside this block host, and HeroUI's global stylesheet
- * (heroui.min.css) makes every .tooltip__trigger display: inline-block.
- * A zero-height INLINE-LEVEL box in a block container still generates an
- * anonymous line box whose strut is the host's line-height (14px × 1.65 ≈
- * 23px) — one blank text line hanging under EVERY code block (live-measured
- * in WebKit2-4.1: hostPreGap=23.1). Forcing block layout removes the line
- * box; the wrapper stays 0-tall (its only child, the copy button, is
- * position: absolute), and the tooltip's anchor position is unchanged. */
-.lum-md .lum-md-pre-host [data-slot="tooltip-trigger"] {
-    display: block;
-}
 .lum-md pre {
     background: var(--lum-neutral-fill);
     padding: 0.75em 1em;
     border-radius: var(--radius-md);
 }
-/* The span (display: block — a div would be invalid inside pre) inserted
- * by Markdown.tsx's MdPre override is the horizontal scroller wearing
- * the CONDITIONAL fades: a block that fits its column renders
- * mask-free, each side fades only while code is actually hidden beyond
- * it. The pre keeps its wash, radius and padding — never mask the
- * painted surface itself. */
+/* The span (display: block — a div would be invalid inside pre) inside
+ * CodeBlock / MermaidBlock is the horizontal scroller wearing the
+ * CONDITIONAL fades: a block that fits its column renders mask-free,
+ * each side fades only while code is actually hidden beyond it. */
 .lum-md pre .lum-md-pre-scroll {
     display: block;
     overflow-x: auto;
@@ -616,43 +592,220 @@ button.lum-md-doc:focus-visible {
     padding: 0;
     font-size: var(--lum-code-size);
 }
-/* The code-block COPY chip (Markdown.tsx's MdPre) — floats over the
- * pre's top-right corner, anchored to the host span. It rides the
- * Elevated family (§3.8): a SOLID --color-elevated surface with a
- * hairline border, so it occludes the code underneath it instead of
- * tinting over it (the pre's translucent wash can't cut the text out).
- * Deliberately NOT .lum-wash: the wash replaces `background` wholesale
- * and would turn the chip translucent on hover. Reveal ladder matches
- * the quiet copy affordances (MessageItem/RunFooter): hidden until the
- * block hovers, half-lit on block hover, full on its own hover, pinned
- * full while the ✓ lingers (.copied). */
-.lum-md .lum-md-copy {
-    position: absolute;
-    top: 5px;
-    right: 5px;
-    height: 24px;
-    width: 24px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--lum-neutral-hairline);
-    border-radius: var(--radius-xs);
-    background: var(--color-elevated);
-    cursor: pointer;
+/* Shared Recessed card shell for fenced code blocks and Mermaid diagrams
+ * (components/chat/CodeBlockCard.tsx; background + hairline border set
+ * inline from SurfaceColors). */
+.lum-md .lum-md-card {
+    margin: 0.6em 0;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+/* Mermaid source view (`<pre class="lum-md-code-pre">`) inside CodeBlockCard. */
+.lum-md .lum-md-card pre.lum-md-code-pre {
+    margin: 0;
+    background: transparent;
+    border-radius: 0;
+    padding: 0.75em 1em;
+    font-size: var(--lum-code-size);
+    line-height: 1.6;
+}
+/* Syntax-highlighted CodeBlock body (shared by inline card and portaled
+ * full-code Modal — selectors stay independent of `.lum-md` so Modal
+ * renders identically). */
+.lum-code-vscroll.lum-code-clamped {
+    overflow-y: auto;
+    /* 20 lines (CODE_BLOCK_MAX_LINES) at 1.6 line-height + 1.5 top/bottom padding. */
+    max-height: calc((20 * 1.6 + 1.5) * var(--lum-code-size));
+}
+.lum-code-grid {
+    display: flex;
+    align-items: flex-start;
+    gap: 1em;
+    padding: 0.75em 1em;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--lum-code-size);
+    line-height: 1.6;
+}
+.lum-code-grid.lum-code-modal-grid {
+    padding: 1rem 1.25rem;
+    gap: 1.25em;
+}
+.lum-code-gutter {
+    flex: none;
+    min-width: calc(var(--lum-code-digits, 1) * 1ch);
+    white-space: pre;
+    text-align: right;
     user-select: none;
-    opacity: 0;
-    transform: translateZ(0);
-    transition:
-        opacity var(--duration-fast) var(--ease-glass),
-        border-color var(--duration-fast) var(--ease-glass);
+    color: var(--lum-neutral-text);
+    opacity: 0.6;
+    font-variant-numeric: tabular-nums;
 }
-.lum-md .lum-md-pre-host:hover .lum-md-copy {
-    opacity: 0.5;
+.lum-code-grid pre.lum-code-hscroll,
+.lum-md .lum-md-card .lum-code-grid pre.lum-code-hscroll {
+    flex: 1 1 0%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    border-radius: 0;
+    overflow-x: auto;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
 }
-.lum-md .lum-md-copy:hover,
-.lum-md .lum-md-copy.copied {
-    opacity: 1;
-    border-color: var(--lum-neutral-divider);
+.lum-code-grid pre.lum-code-hscroll code,
+.lum-md .lum-md-card .lum-code-grid pre.lum-code-hscroll code {
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+}
+/* Syntax highlighting tokens inside CodeBlock (lowlight / highlight.js).
+ * Mirrors the GitHub Light / GitHub Dark palette shipped by
+ * @git-diff-view/react (DiffViewBody) so fenced code blocks and tool
+ * diffs share one color language across light and dark themes. */
+.lum-md-code-pre[data-theme="light"] .hljs-doctag,
+.lum-md-code-pre[data-theme="light"] .hljs-keyword,
+.lum-md-code-pre[data-theme="light"] .hljs-meta .hljs-keyword,
+.lum-md-code-pre[data-theme="light"] .hljs-template-tag,
+.lum-md-code-pre[data-theme="light"] .hljs-template-variable,
+.lum-md-code-pre[data-theme="light"] .hljs-type,
+.lum-md-code-pre[data-theme="light"] .hljs-variable.language_ {
+    color: #d73a49;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-title,
+.lum-md-code-pre[data-theme="light"] .hljs-title.class_,
+.lum-md-code-pre[data-theme="light"] .hljs-title.class_.inherited__,
+.lum-md-code-pre[data-theme="light"] .hljs-title.function_ {
+    color: #6f42c1;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-attr,
+.lum-md-code-pre[data-theme="light"] .hljs-attribute,
+.lum-md-code-pre[data-theme="light"] .hljs-literal,
+.lum-md-code-pre[data-theme="light"] .hljs-meta,
+.lum-md-code-pre[data-theme="light"] .hljs-number,
+.lum-md-code-pre[data-theme="light"] .hljs-operator,
+.lum-md-code-pre[data-theme="light"] .hljs-variable,
+.lum-md-code-pre[data-theme="light"] .hljs-selector-attr,
+.lum-md-code-pre[data-theme="light"] .hljs-selector-class,
+.lum-md-code-pre[data-theme="light"] .hljs-selector-id {
+    color: #005cc5;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-regexp,
+.lum-md-code-pre[data-theme="light"] .hljs-string,
+.lum-md-code-pre[data-theme="light"] .hljs-meta .hljs-string {
+    color: #032f62;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-built_in,
+.lum-md-code-pre[data-theme="light"] .hljs-symbol {
+    color: #e36209;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-comment,
+.lum-md-code-pre[data-theme="light"] .hljs-code,
+.lum-md-code-pre[data-theme="light"] .hljs-formula {
+    color: #6a737d;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-name,
+.lum-md-code-pre[data-theme="light"] .hljs-quote,
+.lum-md-code-pre[data-theme="light"] .hljs-selector-tag,
+.lum-md-code-pre[data-theme="light"] .hljs-selector-pseudo {
+    color: #22863a;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-subst {
+    color: #24292e;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-section {
+    color: #005cc5;
+    font-weight: 600;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-bullet {
+    color: #735c0f;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-emphasis {
+    font-style: italic;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-strong {
+    font-weight: 600;
+}
+.lum-md-code-pre[data-theme="light"] .hljs-addition {
+    color: #22863a;
+    background-color: rgba(46, 160, 67, 0.13);
+}
+.lum-md-code-pre[data-theme="light"] .hljs-deletion {
+    color: #b31d28;
+    background-color: rgba(248, 81, 73, 0.13);
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-doctag,
+.lum-md-code-pre[data-theme="dark"] .hljs-keyword,
+.lum-md-code-pre[data-theme="dark"] .hljs-meta .hljs-keyword,
+.lum-md-code-pre[data-theme="dark"] .hljs-template-tag,
+.lum-md-code-pre[data-theme="dark"] .hljs-template-variable,
+.lum-md-code-pre[data-theme="dark"] .hljs-type,
+.lum-md-code-pre[data-theme="dark"] .hljs-variable.language_ {
+    color: #ff7b72;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-title,
+.lum-md-code-pre[data-theme="dark"] .hljs-title.class_,
+.lum-md-code-pre[data-theme="dark"] .hljs-title.class_.inherited__,
+.lum-md-code-pre[data-theme="dark"] .hljs-title.function_ {
+    color: #d2a8ff;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-attr,
+.lum-md-code-pre[data-theme="dark"] .hljs-attribute,
+.lum-md-code-pre[data-theme="dark"] .hljs-literal,
+.lum-md-code-pre[data-theme="dark"] .hljs-meta,
+.lum-md-code-pre[data-theme="dark"] .hljs-number,
+.lum-md-code-pre[data-theme="dark"] .hljs-operator,
+.lum-md-code-pre[data-theme="dark"] .hljs-variable,
+.lum-md-code-pre[data-theme="dark"] .hljs-selector-attr,
+.lum-md-code-pre[data-theme="dark"] .hljs-selector-class,
+.lum-md-code-pre[data-theme="dark"] .hljs-selector-id {
+    color: #79c0ff;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-regexp,
+.lum-md-code-pre[data-theme="dark"] .hljs-string,
+.lum-md-code-pre[data-theme="dark"] .hljs-meta .hljs-string {
+    color: #a5d6ff;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-built_in,
+.lum-md-code-pre[data-theme="dark"] .hljs-symbol {
+    color: #ffa657;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-comment,
+.lum-md-code-pre[data-theme="dark"] .hljs-code,
+.lum-md-code-pre[data-theme="dark"] .hljs-formula {
+    color: #8b949e;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-name,
+.lum-md-code-pre[data-theme="dark"] .hljs-quote,
+.lum-md-code-pre[data-theme="dark"] .hljs-selector-tag,
+.lum-md-code-pre[data-theme="dark"] .hljs-selector-pseudo {
+    color: #7ee787;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-subst {
+    color: #c9d1d9;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-section {
+    color: #79c0ff;
+    font-weight: 600;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-bullet {
+    color: #f2cc60;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-emphasis {
+    font-style: italic;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-strong {
+    font-weight: 600;
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-addition {
+    color: #aff5b4;
+    background-color: rgba(46, 160, 67, 0.13);
+}
+.lum-md-code-pre[data-theme="dark"] .hljs-deletion {
+    color: #ffdcd7;
+    background-color: rgba(248, 81, 73, 0.13);
 }
 .lum-md blockquote {
     border-left: 2px solid var(--lum-neutral-divider);
@@ -740,16 +893,11 @@ button.lum-md-doc:focus-visible {
 
 /*
  * Mermaid diagrams (components/chat/MermaidBlock.tsx). The outer card
- * rides the Recessed surface family (background + hairline border set
- * inline from SurfaceColors). The inner SVG container resets `.lum-md`
- * prose spacing so rules like `.lum-md p { margin: 0.5em 0 }` do not
- * bleed into Mermaid's `<foreignObject>` HTML labels and clip node text.
+ * shell lives on `.lum-md-card` (CodeBlockCard.tsx). The inner SVG
+ * container resets `.lum-md` prose spacing so rules like
+ * `.lum-md p { margin: 0.5em 0 }` do not bleed into Mermaid's
+ * `<foreignObject>` HTML labels and clip node text.
  */
-.lum-md .lum-md-mermaid {
-    margin: 0.6em 0;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-}
 .lum-md .lum-md-mermaid-svg {
     padding: 1rem;
     overflow-x: auto;
@@ -775,11 +923,6 @@ button.lum-md-doc:focus-visible {
 .lum-md .lum-md-mermaid-svg code {
     background: transparent;
     padding: 0;
-    border-radius: 0;
-}
-.lum-md .lum-md-mermaid pre.lum-md-mermaid-code {
-    margin: 0;
-    background: transparent;
     border-radius: 0;
 }
 .lum-mermaid-modal-svg svg {

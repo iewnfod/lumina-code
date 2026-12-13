@@ -496,7 +496,10 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "Creating repository...": "创建仓库中...",
     "Ignore Risk and Continue": "无视风险并继续",
     "Failed to create repository": "创建仓库失败",
-    // --- Markdown · Mermaid 图表（MermaidBlock） ---
+    // --- Markdown · 代码块与 Mermaid 图表（CodeBlock / MermaidBlock） ---
+    "Plain text": "纯文本",
+    "Expand code": "展开完整代码",
+    "{n} lines": "{n} 行",
     "View source": "查看源码",
     "View diagram": "查看图表",
     "Expand diagram": "放大查看",
