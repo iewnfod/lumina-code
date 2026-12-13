@@ -274,39 +274,46 @@ src/
 │                          #   only — ≥3 trailing steps ran tools with no
 │                          #   file edits (daily sessions legitimately
 │                          #   read a lot); pure halves node-tested.
-│                          #   DOCUMENT-TOOL GUIDANCE (2026-11, the
-│                          #   read-PDF misread story, live-diagnosed):
+│                          #   DOCUMENT-TOOL GUIDANCE & VISION GATING:
 │                          #   the builtin read returns PDFs/images as
 │                          #   binary ATTACHMENTS, and the SERVER's send
 │                          #   layer swaps unsupported ones (per the
-│                          #   catalog's capabilities.input — glm-5.3 is
-│                          #   text-only) for "ERROR: Cannot read … this
-│                          #   model does not support pdf input" IN THE
-│                          #   PROVIDER REQUEST ONLY (transcript storage
-│                          #   keeps the file part intact), so text-only
-│                          #   models learn of the failure only after
-│                          #   trying — the diagnosed incident then
-│                          #   wandered into shell extraction. Two
-│                          #   halves: DOCUMENT_TOOL_HINT, a STATIC
-│                          #   capability-neutral block pushed to every
-│                          #   primary agent (teaches the ERROR's meaning:
-│                          #   documents → read_document, images → vision;
-│                          #   never forbids read — multimodal models keep
-│                          #   the native-attachment fidelity edge), and
-│                          #   documentReadCorrection, a transcript
-│                          #   detector over the SAME single context read
-│                          #   (the hook now fetches ctx.session.context
-│                          #   ONCE per model call, shared by the guide +
-│                          #   stall + correction consumers — previously
-│                          #   two independent full pulls) firing while a
-│                          #   completed read on a .pdf/.docx/.pptx/.doc/
-│                          #   .ppt path left a file part with NO
-│                          #   read_document attempt on the same basename
-│                          #   afterwards (any outcome — an erred
-│                          #   read_document still proves the model found
-│                          #   the tool); applies to ALL primary agents
-│                          #   including plan (read-only reads documents
-│                          #   too); pure halves node-tested.
+│                          #   catalog's capabilities.input) for
+│                          #   "ERROR: Cannot read … this model does not
+│                          #   support pdf/image input" IN THE PROVIDER
+│                          #   REQUEST ONLY (transcript storage keeps the
+│                          #   file part intact). Two halves: (1) per-call
+│                          #   CAPABILITY RESOLUTION in the context hook
+│                          #   (spike-verified on v2.0.11: ctx.model.list()
+│                          #   returns {data: Model[]}, event.model is
+│                          #   {providerID, id}, and deleting
+│                          #   event.tools.vision strips the tool from
+│                          #   the provider request — the built-in patch/
+│                          #   websearch pattern): resolveModelInputCapabilities
+│                          #   checks image/pdf support; image-capable
+│                          #   models have `vision` deleted from
+│                          #   event.tools so they never mis-assume they
+│                          #   lack vision, and documentToolHintFor emits
+│                          #   capability-specific guidance (image-capable
+│                          #   models confirm native image viewing via
+│                          #   attachments/`read` without mentioning
+│                          #   `vision`; non-PDF models go straight to
+│                          #   read_document; unknown capabilities fall
+│                          #   back to the neutral DOCUMENT_TOOL_HINT and
+│                          #   keep `vision`); (2) documentReadCorrection,
+│                          #   a transcript detector over the SAME single
+│                          #   context read (the hook fetches
+│                          #   ctx.session.context ONCE per model call,
+│                          #   shared by the guide + stall + correction
+│                          #   consumers) firing while a completed read
+│                          #   on a .pdf/.docx/.pptx/.doc/.ppt path left
+│                          #   a file part with NO read_document attempt
+│                          #   on the same basename afterwards (any
+│                          #   outcome — an erred read_document still
+│                          #   proves the model found the tool); applies
+│                          #   to ALL primary agents including plan
+│                          #   (read-only reads documents too); pure
+│                          #   halves node-tested.
 │                          #   ALSO search_tools (always-on native): the
 │                          #   discovery window onto tools a mode HIDES
 │                          #   (the daily agent's deny rules) — a static

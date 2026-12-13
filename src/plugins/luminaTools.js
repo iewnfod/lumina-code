@@ -183,13 +183,14 @@ const vision = {
       name: "vision",
       description:
         "Ask a vision-capable model about an image file and get its answer as text — a FALLBACK 'eye' " +
-        "for models that cannot see images themselves (screenshots, photos, diagrams, charts). " +
-        "Priority: if image content is already visible to you in this conversation, read it directly " +
-        "and do NOT call this tool for it; decide by your own ability to view images. Call it only for " +
-        "images you cannot view yourself: one referenced by path in the user's message — the note " +
+        "strictly for text-only models that cannot see images themselves (screenshots, photos, diagrams, " +
+        "charts). Do NOT call this tool if image content is already visible to you in this conversation, " +
+        "and do NOT assume you lack vision just because this tool is available. Use it only when you " +
+        "cannot view an image directly: for paths listed in the message note " +
         "'[image attachments saved as files — view them with the vision tool: [{\"name\": …, " +
-        "\"path\": …}]]' maps each attached image's ORIGINAL name (what the user called it) to its " +
-        "saved file — or an image file you find in the workspace. Pass a focused question; the tool " +
+        "\"path\": …}]]' (which maps each attached image's ORIGINAL name to its saved file), or for a " +
+        "workspace image file after the read tool reports that this model does not support image input " +
+        "(or when your system prompt states your model is text-only). Pass a focused question; the tool " +
         "returns the other model's answer.",
       input: {
         type: "object",
@@ -1138,28 +1139,93 @@ const DEV_DISCIPLINE =
   "evidence, question your assumption, and try a genuinely different approach instead of repeating " +
   "yourself. When you switch approaches, say briefly what you tried and why the next attempt differs.";
 
-/** Document & image tool guidance — the tool-CHOICE half of the PDF misread
- * story (live-diagnosed 2026-11-22): the builtin read tool returns PDFs and
- * images as binary ATTACHMENTS, and whether a model can consume one depends
- * on its catalog capabilities, which the SERVER enforces at the send layer —
- * an unsupported attachment never reaches the model, replaced by
- * "ERROR: Cannot read ... (this model does not support pdf/image input)".
- * Text-only models (e.g. zhipuai glm-5.3, input:["text"]) therefore learn
- * "read failed" only AFTER trying, then wander into shell extraction (the
- * diagnosed incident) — nobody tells them beforehand. This hint teaches the
- * error's meaning and the supported paths. Capability-NEUTRAL wording on
- * purpose: multimodal models (glm-5.3-flash, input incl. pdf) CAN consume
- * the native attachment and keep a fidelity advantage — the hint never
- * forbids read, it only explains the failure signal. Pushed by the context
- * hook after the helper gate (primary agents only). Exported for node
- * tests. */
+/** Document & image tool guidance — fallback wording when the current
+ * model's input capabilities could not be resolved from ctx.model.list().
+ * Capability-aware wording is produced per call by documentToolHintFor()
+ * below: multimodal models are told explicitly that they support images
+ * (and have the fallback `vision` tool removed from event.tools), while
+ * text-only models get direct instructions without trial-and-error.
+ * Exported for node tests. */
 export const DOCUMENT_TOOL_HINT =
   "Document & image reads: the plain read tool returns PDFs/images as binary ATTACHMENTS, not text — " +
-  "whether you can consume them depends on your model's input capabilities. If a tool result contains " +
-  "\"ERROR: Cannot read ... (this model does not support pdf/image input)\", that means YOU cannot: for " +
-  ".pdf/.docx/.pptx files call read_document (extracted text as markdown, always works), and for image " +
-  "files call the vision tool. Never extract PDF text via shell commands (pdftotext etc.) — " +
-  "read_document is the supported path.";
+  "whether you can consume them depends on your model's input capabilities. View attached images directly " +
+  "and try the read tool for image files on disk first; do NOT assume you lack vision just because a " +
+  "vision tool exists. Only if a tool result contains \"ERROR: Cannot read ... (this model does not " +
+  "support pdf/image input)\" — or a message carries '[image attachments saved as files ...]' — does " +
+  "it mean YOU cannot: for .pdf/.docx/.pptx files call read_document (extracted text as markdown, " +
+  "always works), and for image files call the vision tool. Never extract PDF text via shell commands " +
+  "(pdftotext etc.) — read_document is the supported path.";
+
+/** Resolve the current model's declared binary input capabilities from the
+ * server's model catalog (ctx.model.list()). Matches `id` first (the key
+ * OpenCode's own IdentityPlugin matches on) and falls back to `modelID`.
+ * Returns `{image, pdf}` when capabilities.input is known, or null when
+ * the model or its capability metadata is absent (callers then fall back
+ * to the neutral hint and leave `vision` untouched). Exported for node
+ * tests. */
+export function resolveModelInputCapabilities(models, modelRef) {
+  if (!Array.isArray(models) || !modelRef || typeof modelRef !== "object") return null;
+  const providerID = typeof modelRef.providerID === "string" ? modelRef.providerID : "";
+  const id = typeof modelRef.id === "string" ? modelRef.id : "";
+  if (!providerID || !id) return null;
+  const hit =
+    models.find((m) => m?.providerID === providerID && m?.id === id) ??
+    models.find((m) => m?.providerID === providerID && m?.modelID === id);
+  const input = hit?.capabilities?.input;
+  if (!Array.isArray(input)) return null;
+  return {
+    // Prefix match mirrors OpenCode's own send-layer media gate (GD).
+    image: input.some((x) => typeof x === "string" && x.startsWith("image")),
+    pdf: input.some((x) => typeof x === "string" && x.startsWith("pdf")),
+  };
+}
+
+/** Build the per-call Document & image reads system prompt for the current
+ * model's input capabilities.
+ * - Image-capable models are told explicitly they natively view images via
+ *   attachments / `read` and never hear about the fallback `vision` tool
+ *   (which the context hook also deletes from event.tools for them).
+ * - Non-PDF models are steered directly to `read_document` for PDFs instead
+ *   of failing on `read` first.
+ * - Unknown capabilities (`null`) fall back to the neutral DOCUMENT_TOOL_HINT.
+ * Exported for node tests. */
+export function documentToolHintFor(caps, hasVisionTool = true) {
+  if (!caps) return DOCUMENT_TOOL_HINT;
+  if (caps.image && caps.pdf) {
+    return (
+      "Document & image reads: you natively support viewing images and PDFs. View images directly " +
+      "when attached in conversation, and use the read tool to inspect image or PDF files on disk " +
+      "(including any saved image paths referenced in messages). For .docx/.pptx files — or if a PDF " +
+      "read returns an unsupported-input error — call read_document (extracts text as markdown). " +
+      "Never extract PDF text via shell commands (pdftotext etc.)."
+    );
+  }
+  if (caps.image && !caps.pdf) {
+    return (
+      "Document & image reads: you natively support viewing images. View images directly when " +
+      "attached in conversation, and use the read tool to inspect image files on disk (including any " +
+      "saved image paths referenced in messages). Your model does NOT support raw PDF input — for " +
+      ".pdf/.docx/.pptx files, call read_document directly (extracts text as markdown) instead of " +
+      "read, and never extract PDF text via shell commands (pdftotext etc.)."
+    );
+  }
+  const imageClause = hasVisionTool
+    ? "For image files (including paths listed in '[image attachments saved as files ...]'), call the vision tool."
+    : "No vision tool is configured — tell the user if an image needs to be inspected.";
+  if (!caps.image && caps.pdf) {
+    return (
+      "Document & image reads: your model supports raw PDF input via read, but cannot view images " +
+      `directly. ${imageClause} For .docx/.pptx files — or if a PDF read returns an unsupported-input ` +
+      "error — call read_document (extracts text as markdown). Never extract PDF text via shell " +
+      "commands (pdftotext etc.)."
+    );
+  }
+  return (
+    "Document & image reads: your model is text-only and cannot view raw images or PDFs via read. " +
+    `${imageClause} For .pdf/.docx/.pptx files, call read_document directly (extracts text as ` +
+    "markdown) instead of read, and never extract PDF text via shell commands (pdftotext etc.)."
+  );
+}
 
 // ---------------------------------------------------------------------------
 // On-demand MCP/plugin configuration guides
@@ -1991,10 +2057,38 @@ export default {
           // swallow the daily PRIMARY agent (DAILY_AGENT_ID), which
           // needs both.
           if (HELPER_AGENT_IDS.has(agent)) return;
-          // Tool-choice guidance for documents & images (the read-PDF
-          // misread story) — a STATIC block, before the user's custom
-          // prompt: harness guidance first, user voice last.
-          event.system.push({type: "text", text: DOCUMENT_TOOL_HINT});
+          // Resolve the current model's input capabilities (spike-verified
+          // on v2.0.11: ctx.model.list() returns {data: Model[]}, event.model
+          // is {providerID, id}, and deleting event.tools.vision strips the
+          // tool from the provider request — the same pattern OpenCode's
+          // built-in patch/websearch plugins use). Image-capable models never
+          // see the fallback `vision` tool and are explicitly told they view
+          // images natively; lookup failures degrade to the neutral hint.
+          let inputCaps = null;
+          try {
+            if (typeof ctx.model?.list === "function" && event.model) {
+              const res = await ctx.model.list();
+              const list = Array.isArray(res) ? res : res?.data;
+              inputCaps = resolveModelInputCapabilities(list, event.model);
+            }
+          } catch {
+            // best-effort capability lookup — fall back to neutral guidance
+          }
+          if (
+            inputCaps?.image === true &&
+            event.tools &&
+            typeof event.tools === "object" &&
+            "vision" in event.tools
+          ) {
+            delete event.tools.vision;
+          }
+          const hasVisionTool =
+            event.tools && typeof event.tools === "object"
+              ? "vision" in event.tools
+              : vision.enabled(options);
+          // Tool-choice guidance for documents & images — before the user's
+          // custom prompt: harness guidance first, user voice last.
+          event.system.push({type: "text", text: documentToolHintFor(inputCaps, hasVisionTool)});
           // The user's custom system prompt (General settings) — after the
           // helper gate so the restricted single-step agents keep their
           // focused prompts, and after everything the server itself

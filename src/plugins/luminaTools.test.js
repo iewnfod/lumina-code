@@ -5,7 +5,7 @@
 // free).
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {
+import luminaToolsPlugin, {
     anchorComment,
     buildStoredZip,
     claimGate,
@@ -16,6 +16,7 @@ import {
     configGuideFor,
     customSystemPrompt,
     documentReadCorrection,
+    documentToolHintFor,
     DOCUMENT_TOOL_HINT,
     errorFingerprint,
     gateIsCurrent,
@@ -24,6 +25,7 @@ import {
     planFileSlug,
     planStateFromEntries,
     renderStallWarning,
+    resolveModelInputCapabilities,
 } from "./luminaTools.js";
 
 const NOW = new Date(2026, 8, 25, 14, 30); // 2026-09-25, local fields only
@@ -589,6 +591,131 @@ test("DOCUMENT_TOOL_HINT teaches the error signal and the tool paths", () => {
     assert.ok(DOCUMENT_TOOL_HINT.includes("read_document"));
     assert.ok(DOCUMENT_TOOL_HINT.includes("vision"));
     assert.ok(DOCUMENT_TOOL_HINT.includes("does not support"));
+});
+
+// --- model capability resolution & vision tool gating -----------------------
+
+test("resolveModelInputCapabilities matches id or modelID and reads image/pdf flags", () => {
+    const models = [
+        {providerID: "zhipu", id: "glm-5.4", modelID: "glm-5.4", capabilities: {input: ["text", "image"]}},
+        {providerID: "zhipu", id: "glm-5.3", modelID: "glm-5.3", capabilities: {input: ["text"]}},
+        {providerID: "anthropic", id: "claude-sonnet", modelID: "claude-sonnet-4", capabilities: {input: ["text", "image", "pdf"]}},
+        {providerID: "custom", id: "no-caps", modelID: "no-caps"},
+    ];
+    assert.deepEqual(resolveModelInputCapabilities(models, {providerID: "zhipu", id: "glm-5.4"}), {
+        image: true,
+        pdf: false,
+    });
+    assert.deepEqual(resolveModelInputCapabilities(models, {providerID: "zhipu", id: "glm-5.3"}), {
+        image: false,
+        pdf: false,
+    });
+    assert.deepEqual(resolveModelInputCapabilities(models, {providerID: "anthropic", id: "claude-sonnet-4"}), {
+        image: true,
+        pdf: true,
+    });
+    // Missing capabilities or unknown models return null (conservative fallback).
+    assert.equal(resolveModelInputCapabilities(models, {providerID: "custom", id: "no-caps"}), null);
+    assert.equal(resolveModelInputCapabilities(models, {providerID: "zhipu", id: "unknown"}), null);
+    assert.equal(resolveModelInputCapabilities(null, {providerID: "zhipu", id: "glm-5.4"}), null);
+    assert.equal(resolveModelInputCapabilities(models, null), null);
+});
+
+test("documentToolHintFor tailors guidance per model capability", () => {
+    // Unknown capabilities fall back to the neutral hint.
+    assert.equal(documentToolHintFor(null, true), DOCUMENT_TOOL_HINT);
+
+    // Image + PDF capable: confirms native support, never advertises vision tool.
+    const both = documentToolHintFor({image: true, pdf: true}, false);
+    assert.match(both, /natively support viewing images and PDFs/i);
+    assert.ok(!both.includes("vision"), "image-capable models must not be told to call the vision tool");
+    assert.ok(both.includes("read_document"));
+
+    // Image only (no PDF): confirms native vision, steers PDFs directly to read_document.
+    const imageOnly = documentToolHintFor({image: true, pdf: false}, false);
+    assert.match(imageOnly, /natively support viewing images/i);
+    assert.match(imageOnly, /NOT support raw PDF/i);
+    assert.ok(!imageOnly.includes("vision"), "image-capable models must not be told to call the vision tool");
+    assert.ok(imageOnly.includes("read_document"));
+
+    // Text-only with vision tool configured: steers images to vision and PDFs to read_document.
+    const textWithVision = documentToolHintFor({image: false, pdf: false}, true);
+    assert.match(textWithVision, /text-only/i);
+    assert.ok(textWithVision.includes("vision tool"));
+    assert.ok(textWithVision.includes("read_document"));
+
+    // Text-only without vision tool: explicitly says no vision tool is configured.
+    const textNoVision = documentToolHintFor({image: false, pdf: false}, false);
+    assert.match(textNoVision, /No vision tool is configured/i);
+    assert.ok(textNoVision.includes("read_document"));
+
+    // PDF-only (rare): supports PDF via read, images via vision.
+    const pdfOnly = documentToolHintFor({image: false, pdf: true}, true);
+    assert.match(pdfOnly, /supports raw PDF/i);
+    assert.ok(pdfOnly.includes("vision tool"));
+});
+
+test("context hook strips vision tool for image-capable models and keeps it for text-only / unknown models", async () => {
+    const models = [
+        {providerID: "p", id: "vis", modelID: "vis", capabilities: {input: ["text", "image"]}},
+        {providerID: "p", id: "txt", modelID: "txt", capabilities: {input: ["text"]}},
+    ];
+    let contextHandler = null;
+    const ctx = {
+        options: {vision: {model: "p/vis"}},
+        tool: {transform: async () => {}},
+        model: {list: async () => ({data: models})},
+        session: {
+            hook: async (name, fn) => {
+                if (name === "context") contextHandler = fn;
+            },
+            context: async () => [],
+            get: async () => ({location: {directory: ""}}),
+        },
+    };
+    await luminaToolsPlugin.setup(ctx);
+    assert.equal(typeof contextHandler, "function");
+
+    // 1. Image-capable model: vision tool is removed, system prompt confirms native vision.
+    const visEvent = {
+        sessionID: "ses_1",
+        agent: "build",
+        model: {providerID: "p", id: "vis"},
+        system: [],
+        tools: {read: {}, vision: {}},
+    };
+    await contextHandler(visEvent);
+    assert.equal("vision" in visEvent.tools, false, "vision tool must be stripped for image-capable models");
+    const visDocHint = visEvent.system.find((s) => s.text.startsWith("Document & image reads:"))?.text ?? "";
+    assert.match(visDocHint, /natively support viewing images/i);
+    assert.ok(!visDocHint.includes("vision"));
+
+    // 2. Text-only model: vision tool is kept, system prompt directs images to vision.
+    const txtEvent = {
+        sessionID: "ses_2",
+        agent: "build",
+        model: {providerID: "p", id: "txt"},
+        system: [],
+        tools: {read: {}, vision: {}},
+    };
+    await contextHandler(txtEvent);
+    assert.equal("vision" in txtEvent.tools, true, "vision tool must remain for text-only models");
+    const txtDocHint = txtEvent.system.find((s) => s.text.startsWith("Document & image reads:"))?.text ?? "";
+    assert.match(txtDocHint, /text-only/i);
+    assert.ok(txtDocHint.includes("vision tool"));
+
+    // 3. Unknown model: vision tool is kept (conservative), neutral fallback hint injected.
+    const unkEvent = {
+        sessionID: "ses_3",
+        agent: "build",
+        model: {providerID: "p", id: "mystery"},
+        system: [],
+        tools: {read: {}, vision: {}},
+    };
+    await contextHandler(unkEvent);
+    assert.equal("vision" in unkEvent.tools, true, "vision tool must remain when model capabilities are unknown");
+    const unkDocHint = unkEvent.system.find((s) => s.text.startsWith("Document & image reads:"))?.text ?? "";
+    assert.equal(unkDocHint, DOCUMENT_TOOL_HINT);
 });
 
 // --- tool discovery (search_tools' pure halves) ---
