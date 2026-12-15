@@ -241,7 +241,11 @@ export default function SessionFolder({
                                             dot (a transient state wins the slot, the pin steps
                                             aside); pinned → the always-on filled pin; otherwise
                                             (DESKTOP) a hover-revealed pin outline that pins — the
-                                            delete-X pattern. MOBILE has no hover, so its pin is
+                                            delete-X pattern down to the box: the trigger wrapper
+                                            is the trailing slot's w-5 h-4, the button fills it
+                                            and carries the delete X's exact classes (left-1
+                                            keeps the title's 4px gap, the trailing slot's ml-1).
+                                            MOBILE has no hover, so its pin is
                                             DISPLAY-ONLY: a pinned row still shows the filled pin
                                             (state must be visible, not just implied by the
                                             folder's ordering), but it never takes a tap — the
@@ -263,11 +267,11 @@ export default function SessionFolder({
                                         ) : onTogglePin && (
                                             <Hint
                                                 label={isPinned ? t["Unpin session"] : t["Pin session"]}
-                                                className="absolute left-2 top-1/2 -translate-y-1/2"
+                                                className="absolute left-1 top-1/2 -translate-y-1/2 w-5 h-4"
                                             >
                                                 <button
                                                     type="button"
-                                                    className={`flex items-center justify-center w-3.5 h-3.5 rounded-[var(--radius-xs)] lum-wash cursor-pointer${
+                                                    className={`w-full h-full flex items-center justify-center cursor-pointer rounded-[var(--radius-xs)] lum-wash${
                                                         isPinned
                                                             ? ""
                                                             : " opacity-0 transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100"
@@ -281,7 +285,7 @@ export default function SessionFolder({
                                                         onTogglePin(session.id);
                                                     }}
                                                 >
-                                                    <Pin size={11} fill={isPinned ? "currentColor" : "none"}/>
+                                                    <Pin size={12} fill={isPinned ? "currentColor" : "none"}/>
                                                 </button>
                                             </Hint>
                                         )}
