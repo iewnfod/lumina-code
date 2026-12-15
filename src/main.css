@@ -1202,6 +1202,59 @@ button.lum-md-doc:focus-visible {
 }
 
 /*
+ * INLINE (horizontal) unfurl — the COLUMN twin of .lum-row-enter /
+ * .lum-row-exit above, for an indicator that sits in a flex ROW beside
+ * a label (the mode switcher's busy dot / pending badge, SessionBar):
+ * the host's one grid column grows 0fr → 1fr (the content's real
+ * width, no pixel anywhere) or collapses back, so the neighbouring
+ * label GLIDES instead of jumping when the indicator mounts/leaves.
+ * Driven by the same exit engine pair (Reveal with the class override).
+ *
+ * `min-width: 0` on the HOST matters as much as on the child: the host
+ * is a FLEX ITEM here, and a flex item's automatic minimum size is its
+ * min-content size — without the clamp the 0fr state could never be
+ * narrower than the content. The spacing to the label is a fixed-width
+ * spacer INSIDE the clipped child (not a flex gap on the parent): a gap
+ * applies the instant the zero-width host mounts, which would jog the
+ * centred label by half the gap.
+ */
+.lum-inline-enter,
+.lum-inline-exit {
+    display: grid;
+    grid-template-columns: 1fr;
+    min-width: 0;
+}
+
+.lum-inline-enter > *,
+.lum-inline-exit > * {
+    overflow: hidden;
+    min-width: 0;
+}
+
+.lum-inline-enter {
+    animation: lum-inline-enter var(--duration-base) var(--ease-spring) both;
+}
+
+@keyframes lum-inline-enter {
+    from {
+        grid-template-columns: 0fr;
+        opacity: 0;
+    }
+}
+
+.lum-inline-exit {
+    animation: lum-inline-exit var(--duration-base) var(--ease-glass) both;
+    pointer-events: none;
+}
+
+@keyframes lum-inline-exit {
+    to {
+        grid-template-columns: 0fr;
+        opacity: 0;
+    }
+}
+
+/*
  * Queued-prompt rows (QueuedPromptRow) — a bespoke pair, by request:
  * the ENTRANCE is a SYNCED two-layer slide-out-of-the-composer — the
  * wrapper's grid track grows 0fr→1fr (the pinned stack is
@@ -1602,6 +1655,23 @@ button.lum-md-doc:focus-visible {
  * every other Tabs keeps heroui's default disabled behavior. */
 .lum-mode-tabs .tabs__tab[data-disabled="true"] {
     pointer-events: auto;
+}
+
+/* Keep the two mode tabs equal-width inside the narrow sidebar even when
+ * the inactive tab carries busy/pending indicators: HeroUI's horizontal
+ * list defaults to w-max and px-4 per tab, which would push past a 200px
+ * sidebar or shift the indicator width when status badges appear. NO
+ * flex gap here on purpose — the indicators carry their own spacing
+ * inside their unfurling slot (.lum-inline-enter), so a mounting
+ * zero-width indicator adds no gap and the centred label never jogs. */
+.lum-mode-tabs .tabs__list[data-orientation="horizontal"] {
+    width: 100%;
+}
+
+.lum-mode-tabs .tabs__tab {
+    flex: 1 1 0%;
+    min-width: 0;
+    padding-inline: 0.5rem;
 }
 
 /* The HORIZONTAL segmented tabs: taller than heroui's default h-8

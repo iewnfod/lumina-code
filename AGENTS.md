@@ -2997,6 +2997,21 @@ src/
     │                      #   the CONNECTION
     │                      #   level in AppBody — this bar is lazily
     │                      #   mounted in the phone drawer; appMode.ts),
+    │                      #   INACTIVE-TAB STATUS: the mode NOT in
+    │                      #   focus wears the sidebar row's own
+    │                      #   indicators — the breathing lavender dot
+    │                      #   (a run in flight) + the orange pending
+    │                      #   count pill (sessionGrouping's
+    │                      #   summarizeModeActivity over that half's
+    │                      #   sessions; the focused tab shows none —
+    │                      #   its rows sit right below) — each in an
+    │                      #   INLINE unfurl slot (Reveal with
+    │                      #   .lum-inline-enter/-exit, the column twin
+    │                      #   of .lum-row-*): grows in from zero width
+    │                      #   and collapses out so the label glides;
+    │                      #   the tabs stay equal-width
+    │                      #   (.lum-mode-tabs, no flex gap — the slot
+    │                      #   carries its own spacer),
     │                      #   the TWO-PAGE session
     │                      #   slider (both halves stay MOUNTED inside a
     │                      #   w-[200%] strip that translates between them —
@@ -3289,7 +3304,11 @@ src/
     │   │                  #   never budget-dropped; mounted-present renders
     │   │                  #   instantly — callers keep it mounted and hand
     │   │                  #   the old conditional as present; as="span"
-    │   │                  #   keeps button innards legal HTML).
+    │   │                  #   keeps button innards legal HTML;
+    │   │                  #   enterClassName/exitClassName swap in the
+    │   │                  #   COLUMN twin .lum-inline-enter/-exit for an
+    │   │                  #   element inside a flex ROW — the mode
+    │   │                  #   switcher's status indicators).
     │   ├── Modal.tsx      # Portal-rendered modal chrome (fadeIn backdrop +
     │   │                  #   scaleIn panel, Escape/backdrop close; optional
     │   │                  #   onBack renders a back arrow before the title —

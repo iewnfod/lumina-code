@@ -175,11 +175,20 @@ const NOOP_BIND: ExitBind = {
  *
  * `as="span"` keeps phrasing content legal (the collapsed pill's rows
  * live inside a <button>).
+ *
+ * `enterClassName` / `exitClassName` swap the direction pair: the
+ * defaults stack VERTICALLY (grid rows: list rows, fold sections);
+ * `.lum-inline-enter` / `.lum-inline-exit` is the COLUMN twin for an
+ * element that sits in a flex ROW (the mode switcher's status
+ * indicators), unfurling sideways so the neighbouring label glides.
+ * The exit class name doubles as the exit engine's keyframes matcher.
  */
 export function Reveal({
     present,
     as = "div",
     exitMs = 250,
+    enterClassName = "lum-row-enter",
+    exitClassName = "lum-row-exit",
     className = "",
     children,
 }: {
@@ -189,6 +198,12 @@ export function Reveal({
     as?: "div" | "span";
     /** Fallback hold duration — matches .lum-row-exit's base duration. */
     exitMs?: number;
+    /** The unfurl class (main.css): grid ROWS by default, COLUMNS for
+     *  the .lum-inline-* twin. */
+    enterClassName?: string;
+    /** The collapse class (main.css); its name is also the keyframes
+     *  name the exit engine waits on (the ExitList convention). */
+    exitClassName?: string;
     /** Extra classes on the host (the unfurl/collapse classes add themselves). */
     className?: string;
     children: ReactNode;
@@ -222,12 +237,12 @@ export function Reveal({
         // holds (todo/subagent lists swapping wholesale) could exhaust
         // the app-wide budget first and the section would vanish
         // instead of collapsing.
-        <ExitPresence present={present} exitMs={exitMs} budget={false} exit={{animation: "lum-row-exit"}}>
+        <ExitPresence present={present} exitMs={exitMs} budget={false} exit={{animation: exitClassName}}>
             {(closing, bind) => {
                 const Host = as;
                 return (
                     <Host
-                        className={`${className}${closing ? " lum-row-exit" : entering ? " lum-row-enter" : ""}`}
+                        className={`${className}${closing ? ` ${exitClassName}` : entering ? ` ${enterClassName}` : ""}`}
                         {...bind}
                     >
                         {present ? children : lastChildrenRef.current}

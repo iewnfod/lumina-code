@@ -15,13 +15,14 @@ import {useI18n, type TranslationKey} from "../hooks/i18n.tsx";
 import {useScrollEdges, type ScrollEdges, fadeClasses} from "../hooks/useScrollEdges.ts";
 import {useSidebarResizing, useSidebarWidth} from "../hooks/useSidebarWidth.ts";
 import {getCollapsedFolders, setCollapsedFolders, useCollapsedFolders} from "../hooks/useCollapsedFolders.ts";
-import {groupByDirectory, groupByTime, orderSessions, projectDirOf, type SessionInfo, type TimeBucketId} from "./sessionGrouping.ts";
+import {groupByDirectory, groupByTime, orderSessions, projectDirOf, summarizeModeActivity, type ModeActivitySummary, type SessionInfo, type TimeBucketId} from "./sessionGrouping.ts";
 import {setAppMode, useAppMode, useGitAvailable} from "../opencode/appMode.ts";
 import {useWorktreeDirs} from "../opencode/worktreeSessions.ts";
 import {toggleSessionPin, useSessionPins} from "../hooks/useSessionPins.ts";
 import SessionFolder, {MAX_PLAIN_VISIBLE_SESSIONS, MAX_VISIBLE_SESSIONS} from "./SessionFolder.tsx";
 import Hint from "./ui/Hint.tsx";
-import type {CSSProperties} from "react";
+import {Reveal} from "./ui/ExitPresence.tsx";
+import type {CSSProperties, ReactNode} from "react";
 
 /**
  * The app's sidebar — a vertical session list grouped by PROJECT
@@ -117,6 +118,16 @@ export default function SessionBar(props: SessionBarProps) {
     const devDisabled = git === false;
     const dailySessions = sessions.filter((s) => s.mode === "daily");
     const devSessions = sessions.filter((s) => s.mode === "dev");
+    // Mode-switcher indicators: surface running / pending activity on the
+    // INACTIVE mode only — the focused mode's session rows are already
+    // visible right below, so repeating badges on the active tab is noise.
+    // A disabled dev tab (git-less machine) is unreachable and stays quiet.
+    const dailyStatus = mode !== "daily"
+        ? summarizeModeActivity(dailySessions, busyIds, pendingCounts)
+        : null;
+    const devStatus = mode !== "dev" && !devDisabled
+        ? summarizeModeActivity(devSessions, busyIds, pendingCounts)
+        : null;
     // The expanded width comes from the sidebar-width module store (the
     // resize seam in App sets it per pointermove — this subscription keeps
     // the per-move re-renders inside the sidebar, AppBody never re-renders).
@@ -288,6 +299,70 @@ export default function SessionBar(props: SessionBarProps) {
         });
     };
 
+    /** One mode-tab status indicator (the sidebar's busy dot / pending
+     *  pill) in an INLINE unfurl slot — Reveal's column twin: it grows
+     *  in from zero width and collapses out, so the label beside it
+     *  glides instead of jumping. `spacer` is the slot end facing the
+     *  label: the fixed-width spacer INSIDE the slot is the gap to it
+     *  (a flex gap on the tab would appear the instant a zero-width
+     *  slot mounts and jog the centred label). `content` renders only
+     *  while present; Reveal keeps the last one as the collapsing
+     *  ghost, so a finished run's dot stays visible while it folds. */
+    const renderModeIndicator = (
+        present: boolean,
+        spacer: "start" | "end",
+        content: ReactNode,
+    ) => (
+        <Reveal
+            as="span"
+            present={present}
+            enterClassName="lum-inline-enter"
+            exitClassName="lum-inline-exit"
+            className="shrink-0"
+        >
+            <span className="flex items-center">
+                {spacer === "start" && <span className="w-1.5 shrink-0"/>}
+                {present ? content : null}
+                {spacer === "end" && <span className="w-1.5 shrink-0"/>}
+            </span>
+        </Reveal>
+    );
+
+    /** Mode tab content: label flanked by the sidebar's own busy dot
+     *  (left) and pending-count pill (right) when the mode is inactive. */
+    const renderModeTab = (
+        label: string,
+        status: ModeActivitySummary | null,
+        hint?: string | null,
+    ) => {
+        const text = <span className="block min-w-0 truncate">{label}</span>;
+        const busy = status?.busy ?? false;
+        const pending = status?.pending ?? 0;
+        return (
+            <>
+                {renderModeIndicator(busy, "end", (
+                    <span
+                        className="w-1.5 h-1.5 rounded-full animate-pulse pointer-events-none"
+                        style={{backgroundColor: "var(--color-brand-lavender)"}}
+                    />
+                ))}
+                {hint ? (
+                    <Hint label={hint} className="min-w-0 max-w-full">
+                        {text}
+                    </Hint>
+                ) : text}
+                {renderModeIndicator(pending > 0, "start", (
+                    <span
+                        className="min-w-4 h-4 px-1 rounded-full text-2xs font-semibold leading-4 text-center tabular-nums select-none shrink-0"
+                        style={{backgroundColor: "var(--color-warning)", color: "#fff"}}
+                    >
+                        {pending}
+                    </span>
+                ))}
+            </>
+        );
+    };
+
     /** One scrolling half-page of the slider. */
     const page = (list: SessionInfo[], edges: ScrollEdges<HTMLDivElement>, plain: boolean) => (
         <div
@@ -382,13 +457,15 @@ export default function SessionBar(props: SessionBarProps) {
                                 TabList builds its collection from direct
                                 Tab children). */}
                             <Tab id="daily">
-                                {t["Daily"]}
+                                {renderModeTab(t["Daily"], dailyStatus)}
                                 <Tabs.Indicator/>
                             </Tab>
                             <Tab id="dev" isDisabled={devDisabled}>
-                                <Hint label={devDisabled ? t["Install git to use development mode"] : null}>
-                                    {t["Development"]}
-                                </Hint>
+                                {renderModeTab(
+                                    t["Development"],
+                                    devStatus,
+                                    devDisabled ? t["Install git to use development mode"] : null,
+                                )}
                                 <Tabs.Indicator/>
                             </Tab>
                         </Tabs.List>

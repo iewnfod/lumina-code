@@ -201,3 +201,30 @@ export function traySessionRows(
     }
     return rows;
 }
+
+/** Aggregate activity for one sidebar half (daily or dev) — drives the
+ *  mode switcher's indicators on the inactive tab. */
+export interface ModeActivitySummary {
+    /** At least one session in this mode has an execution in flight. */
+    busy: boolean;
+    /** Total pending user-attention items across all sessions in this mode. */
+    pending: number;
+}
+
+/** Roll up busy + pending state across a mode's sessions. Entries in
+ *  `busyIds` / `pendingCounts` that do not belong to `sessions` (other
+ *  mode, subagent child rows, unimported sessions) are ignored. */
+export function summarizeModeActivity(
+    sessions: readonly Pick<SessionInfo, "id">[],
+    busyIds?: ReadonlySet<string>,
+    pendingCounts?: ReadonlyMap<string, number>,
+): ModeActivitySummary {
+    let busy = false;
+    let pending = 0;
+    for (const s of sessions) {
+        if (!busy && busyIds?.has(s.id)) busy = true;
+        const count = pendingCounts?.get(s.id);
+        if (count != null && count > 0) pending += count;
+    }
+    return {busy, pending};
+}

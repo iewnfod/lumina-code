@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {cycleSessionId, flatSessionOrder, groupByDirectory, groupByTime, orderSessions, projectDirOf, relativeAge, timeBucketOf, traySessionRows, type SessionInfo} from "./sessionGrouping.ts";
+import {cycleSessionId, flatSessionOrder, groupByDirectory, groupByTime, orderSessions, projectDirOf, relativeAge, summarizeModeActivity, timeBucketOf, traySessionRows, type SessionInfo} from "./sessionGrouping.ts";
 import type {WorktreeDirs} from "../opencode/worktreeSessions.ts";
 
 function session(id: string, directory?: string, updatedAt?: number): SessionInfo {
@@ -210,4 +210,34 @@ test("traySessionRows caps a long title per code point", () => {
     // Within the cap: untouched.
     const [exact] = traySessionRows([{...session("b"), name: "字".repeat(59) + "😀"}], new Set(["b"]));
     assert.equal(exact.title, "字".repeat(59) + "😀");
+});
+
+// --- summarizeModeActivity (the mode switcher's inactive-tab indicators) ---
+
+test("summarizeModeActivity rolls up busy flag and total pending count for a mode", () => {
+    const rows = [session("a"), session("b"), session("c")];
+
+    assert.deepEqual(summarizeModeActivity([], new Set(["a"]), new Map([["a", 2]])), {
+        busy: false,
+        pending: 0,
+    });
+    assert.deepEqual(summarizeModeActivity(rows), {busy: false, pending: 0});
+    assert.deepEqual(summarizeModeActivity(rows, new Set(["b"]), new Map()), {
+        busy: true,
+        pending: 0,
+    });
+    assert.deepEqual(summarizeModeActivity(rows, new Set(), new Map([["a", 1], ["c", 3]])), {
+        busy: false,
+        pending: 4,
+    });
+    // Both busy and pending across multiple sessions; ids outside this mode's
+    // list and non-positive counts are ignored.
+    assert.deepEqual(
+        summarizeModeActivity(
+            rows,
+            new Set(["b", "other-mode"]),
+            new Map([["a", 2], ["b", 0], ["c", -1], ["other-mode", 5]]),
+        ),
+        {busy: true, pending: 2},
+    );
 });
