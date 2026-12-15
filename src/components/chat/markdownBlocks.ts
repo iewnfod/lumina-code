@@ -35,6 +35,15 @@ const SINGLE_CHUNK_MAX = 400;
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
 /** A link reference / footnote definition — `[^fn]: …` shares the shape. */
 const REFERENCE_DEFINITION = /^ {0,3}\[[^\]]*\]:/;
+/** A fenced-code OPENING line: the fence marker at up to 3 spaces of
+ *  indent, the info string after it. Exported for renderWeight.ts's
+ *  cost scan, which must recognize exactly the same fences. */
+export const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+/** A fenced-code CLOSING line candidate: a fence marker alone, nothing
+ *  but whitespace after it. The caller still checks the marker character
+ *  and minimum length against the opening fence. */
+export const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/;
+
 /** 4+ spaces or a tab — indented code, or a continuation of a list item. */
 const INDENTED = /^(?: {4}|\t)/;
 /** An HTML block start (tag, closing tag, comment, declaration). `< 5`
@@ -78,7 +87,7 @@ export function splitMarkdownBlocks(text: string): string[] {
         if (fence) {
             // A closing fence: same character, at least as long, nothing
             // but whitespace after it. Any other line is fence content.
-            const close = line.match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+            const close = FENCE_CLOSE.exec(line);
             if (close && close[1][0] === fence.marker && close[1].length >= fence.length) {
                 fence = null;
             }
@@ -114,7 +123,7 @@ export function splitMarkdownBlocks(text: string): string[] {
             // single line is even — self-closed, nothing to protect.
             displayMathOpen = true;
         }
-        const open = line.match(/^ {0,3}(`{3,}|~{3,})/);
+        const open = FENCE_OPEN.exec(line);
         if (open) fence = {marker: open[1][0], length: open[1].length};
         prevNonBlank = i;
         i++;

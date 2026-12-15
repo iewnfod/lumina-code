@@ -3382,11 +3382,24 @@ src/
     │   │                  #   usePendingRequests, catalog through useCatalog) —
     │   │                  #   App's surface choreography has ALREADY seeded
     │   │                  #   the store before this view mounts, so its first
-    │   │                  #   frame paints with content. Bounded DOM: only the
-    │   │                  #   newest RENDER_LIMIT (60)
-    │   │                  #   entries mount; an IntersectionObserver on the
-    │   │                  #   top sentinel grows the window (and fetches older
-    │   │                  #   pages) on scroll-up. Scrolling lives in
+    │   │                  #   frame paints with content. Bounded DOM: only a
+    │   │                  #   WEIGHT-BUDGETED window of the newest entries
+    │   │                  #   mounts (renderWeight.ts — the old fixed count
+    │   │                  #   of 60 said nothing about what one entry costs,
+    │   │                  #   and sixty formula- or diagram-heavy messages
+    │   │                  #   froze the view on open). The window is ANCHORED
+    │   │                  #   on its topmost entry: streaming growth, finished
+    │   │                  #   answers and prepended older pages never unmount
+    │   │                  #   what is mounted. An IntersectionObserver on the
+    │   │                  #   top sentinel grows it by one budget step (and
+    │   │                  #   fetches older pages) on scroll-up; the observer
+    │   │                  #   is re-created after every step (the callback
+    │   │                  #   changes with the window), so its first
+    │   │                  #   observation keeps filling while the sentinel is
+    │   │                  #   in view — a heavy session's short first window
+    │   │                  #   fills the viewport one step per frame, and the
+    │   │                  #   page request is skipped while one is in flight.
+    │   │                  #   Scrolling lives in
     │   │                  #   hooks/useTranscriptScroll.ts; block folding in
     │   │                  #   transcript.ts; rendering in TranscriptList.tsx.
     │   │                  #   The stats panel is GONE from here (it is a flex
@@ -3807,7 +3820,40 @@ src/
     │   │                  #   / html blocks never cut — refs & html fall back
     │   │                  #   to a single chunk). Chunks freeze once a later
     │   │                  #   chunk exists, which is what per-chunk memoization
-    │   │                  #   relies on. node-testable.
+    │   │                  #   relies on. Also exports the FENCE_OPEN /
+    │   │                  #   FENCE_CLOSE line matchers for renderWeight.ts.
+    │   │                  #   node-testable.
+    │   ├── renderWeight.ts # THE TRANSCRIPT RENDER-WINDOW BUDGET (pure,
+    │   │                  #   node-testable) — the sizing rule behind
+    │   │                  #   ChatView's render window. The window used to be
+    │   │                  #   a fixed entry count (60), which says nothing
+    │   │                  #   about what an entry costs to mount; it is sized
+    │   │                  #   by WEIGHT now. messageRenderWeight prices one
+    │   │                  #   entry from its content — text volume, inline +
+    │   │                  #   display formulas (either delimiter syntax, via
+    │   │                  #   markdownMath's normalization), Mermaid diagrams
+    │   │                  #   and fenced-code lines (code is never mistaken
+    │   │                  #   for math), one unit per folded activity part;
+    │   │                  #   windowStartByWeight walks back from the tail
+    │   │                  #   and admits entries while the accumulated weight
+    │   │                  #   stays within a budget (a min guarantee, a max
+    │   │                  #   cap, lazily priced — only the entries the walk
+    │   │                  #   looks at). transcriptEntryKey is the window's
+    │   │                  #   anchor key, shared with TranscriptList's row
+    │   │                  #   key. The constants are an INITIAL CALIBRATION —
+    │   │                  #   order-of-magnitude estimates, not measurements:
+    │   │                  #   budget 120 ≈ the old 60 entries for typical
+    │   │                  #   chat, ~5 entries when every reply carries a
+    │   │                  #   dozen formulas, the 2-entry guarantee for
+    │   │                  #   five-diagram replies. KNOWN BOUNDARY: a single
+    │   │                  #   heavy entry still mounts whole — the window
+    │   │                  #   decides how many entries mount, it never splits
+    │   │                  #   one (chunk-level deferral inside Markdown.tsx
+    │   │                  #   is the same estimate-vs-real-height risk as the
+    │   │                  #   reverted virtualizations); such an entry
+    │   │                  #   exceeds a step alone, so an expansion admits it
+    │   │                  #   by itself. Weights are priced only while the
+    │   │                  #   window is (re)sized, never per streaming frame.
     │   ├── CodeBlockCard.tsx # Shared Recessed card shell + 32px header bar +
     │   │                  #   CODE_BLOCK_ACTION_BTN_CLASS used by both
     │   │                  #   CodeBlock and MermaidBlock (one single source

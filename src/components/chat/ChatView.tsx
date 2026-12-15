@@ -32,6 +32,16 @@ import ChatInput from "../composer/ChatInput.tsx";
 import QueuedPromptList from "./QueuedPromptList.tsx";
 import {useGateCards} from "./useGateCards.ts";
 import {useEditLastMessage} from "./useEditLastMessage.ts";
+import {
+    messageRenderWeight,
+    RENDER_BUDGET,
+    RENDER_BUDGET_STEP,
+    RENDER_MAX_ENTRIES,
+    RENDER_MIN_ENTRIES,
+    RENDER_PREFETCH_ENTRIES,
+    transcriptEntryKey,
+    windowStartByWeight,
+} from "./renderWeight.ts";
 import {PermissionCard} from "./PermissionCard.tsx";
 import {JudgeAuditRow} from "./JudgeAuditRow.tsx";
 import {groupPermissionRequests, groupReplyPlan} from "./permissionGroups.ts";
@@ -46,9 +56,13 @@ import {QuestionCard} from "./QuestionCard.tsx";
  * bubbles + assistant documents, streaming live) over the prompt composer.
  *
  * Built for long sessions — the transcript DOM stays bounded:
- * - Only the newest RENDER_LIMIT messages mount; an IntersectionObserver on
- *   the top sentinel grows the window (and fetches older pages from the
- *   server via cursor) as the reader scrolls up. Scroll anchoring keeps the
+ * - Only a WEIGHT-BUDGETED window of the newest entries mounts
+ *   (renderWeight.ts): a fixed entry count said nothing about what an
+ *   entry costs, and sixty formula- or diagram-heavy messages froze the
+ *   view on open. The window is priced by render weight, anchored on its
+ *   topmost entry, and an IntersectionObserver on the top sentinel grows
+ *   it by a further budget step (and fetches older pages from the server
+ *   via cursor) as the reader scrolls up. Scroll anchoring keeps the
  *   viewport steady while content is prepended above it. (Two broader
  *   virtualizations were tried and reverted: a hand-rolled virtual window
  *   whose spacer/anchor compensation fought the scroller, and
@@ -60,9 +74,6 @@ import {QuestionCard} from "./QuestionCard.tsx";
  * - Auto-scrolls to the newest content while the user is parked at the
  *   bottom; scrolling up pauses the follow behavior so history stays put.
  */
-
-/** How many transcript entries mount initially / per expansion. */
-const RENDER_LIMIT = 60;
 
 const ChatView = memo(function ChatView({
     sessionId,
@@ -125,16 +136,6 @@ const ChatView = memo(function ChatView({
     const queuedItems = useMemo(() => [...queued], [queued]);
 
     const sentinelRef = useRef<HTMLDivElement>(null);
-    const [renderLimit, setRenderLimit] = useState(RENDER_LIMIT);
-    useEffect(() => {
-        setRenderLimit(RENDER_LIMIT);
-    }, [sessionId]);
-
-    const {scrollRef, onScroll, onWheel, pinAnchor, snapToBottom} = useTranscriptScroll({
-        messages,
-        busy,
-        expansionToken: renderLimit,
-    });
 
     // The transcript renders user/assistant content plus the persisted
     // `model-switched` markers (blockify turns usable ones into the
@@ -142,6 +143,47 @@ const ChatView = memo(function ChatView({
     const visible = messages.filter(
         (m) => m.type === "user" || m.type === "assistant" || m.type === "model-switched",
     );
+
+    // THE RENDER WINDOW — weight-budgeted and ANCHORED (renderWeight.ts).
+    // `topKey` names the topmost mounted entry; null = not sized yet. An
+    // anchored window holds its entries whatever happens around them: a
+    // streaming message growing heavy, a finished answer, an older page
+    // prepended — none of it unmounts what the reader already has. While
+    // unanchored (first mount, or the anchor entry was removed by a
+    // revert) the start is recomputed from the budget and locked again by
+    // the effect below, so the two commits show the same entries.
+    const [topKey, setTopKey] = useState<string | null>(null);
+    const anchoredIndex = topKey === null ? -1 : visible.findIndex((m) => transcriptEntryKey(m) === topKey);
+    const anchored = anchoredIndex >= 0;
+    let hiddenCount = 0;
+    if (anchored) {
+        hiddenCount = anchoredIndex;
+    } else if (visible.length > 0) {
+        hiddenCount = windowStartByWeight(
+            visible.length,
+            (i) => messageRenderWeight(visible[i]),
+            visible.length,
+            RENDER_BUDGET,
+            RENDER_MIN_ENTRIES,
+            RENDER_MAX_ENTRIES,
+        );
+    }
+    // Weights are only priced while unanchored (one commit) — never per
+    // streaming frame.
+    useEffect(() => {
+        if (anchored || visible.length === 0) return;
+        setTopKey(transcriptEntryKey(visible[hiddenCount]));
+    }, [anchored, visible, hiddenCount]);
+    const rendered = hiddenCount > 0 ? visible.slice(hiddenCount) : visible;
+    const showTopSentinel = hiddenCount > 0 || hasMore;
+
+    const {scrollRef, onScroll, onWheel, pinAnchor, snapToBottom} = useTranscriptScroll({
+        messages,
+        busy,
+        // Moves on every expansion (the start index walks back) — the
+        // anchor restore keys off it.
+        expansionToken: hiddenCount,
+    });
     // The project picker stays available until the conversation starts —
     // i.e. until the first message lands (not just on the welcome screen);
     // a model-switch marker alone is not a conversation.
@@ -157,9 +199,6 @@ const ChatView = memo(function ChatView({
         () => (usageMessage?.tokens ? {tokens: usageMessage.tokens, model: usageMessage.model} : null),
         [usageMessage],
     );
-    const hiddenCount = Math.max(0, visible.length - renderLimit);
-    const rendered = hiddenCount > 0 ? visible.slice(-renderLimit) : visible;
-    const showTopSentinel = hiddenCount > 0 || hasMore;
 
     // Stable identities for the composer's callbacks. ChatView re-renders
     // on every streaming frame; without these the memoized ChatInput would
@@ -380,16 +419,31 @@ const ChatView = memo(function ChatView({
     // Grow the render window / fetch an older page (both directions of
     // "earlier": in-memory tail first, then the server cursor).
     const loadEarlier = useCallback(() => {
-        setRenderLimit((limit) => {
-            if (limit >= visible.length) return limit;
+        if (hiddenCount > 0) {
+            // One budget step more, always at least one entry forward — an
+            // entry heavier than the whole step is admitted ALONE, never
+            // stacked with another heavy one. Only the entries above the
+            // window are priced.
+            const next = windowStartByWeight(
+                hiddenCount,
+                (i) => messageRenderWeight(visible[i]),
+                hiddenCount,
+                RENDER_BUDGET_STEP,
+                1,
+                RENDER_MAX_ENTRIES,
+            );
             pinAnchor();
-            return limit + RENDER_LIMIT;
-        });
-        // Running low on the in-memory window? Fetch the next older page.
-        if (visible.length - RENDER_LIMIT <= RENDER_LIMIT && hasMore) {
+            setTopKey(transcriptEntryKey(visible[next]));
+        }
+        // Few entries left above the window? Fetch the next older page.
+        // Not while a page request is in flight: this callback's identity
+        // changes with the window, so the sentinel's IntersectionObserver
+        // is re-created after every expansion and its first observation
+        // would re-issue the same cursor request on each fill step.
+        if (hiddenCount <= RENDER_PREFETCH_ENTRIES && hasMore && !loadingOlder) {
             loadOlder();
         }
-    }, [visible.length, hasMore, loadOlder, pinAnchor]);
+    }, [visible, hiddenCount, hasMore, loadingOlder, loadOlder, pinAnchor]);
 
     // Auto-load when the top sentinel scrolls into view.
     useEffect(() => {

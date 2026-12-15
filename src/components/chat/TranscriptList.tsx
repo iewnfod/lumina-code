@@ -1,9 +1,10 @@
 import {Fragment, memo, useEffect, useRef, type ReactNode} from "react";
-import {isAssistantMessage, isUserMessage, type ChatMessage, type ChatUserMessage, type ModelInfo} from "../../backend/types.ts";
+import {isAssistantMessage, type ChatMessage, type ChatUserMessage, type ModelInfo} from "../../backend/types.ts";
 import MessageItem, {type TranscriptEditProps} from "./MessageItem.tsx";
 import ActivityGroup from "./ActivityGroup.tsx";
 import ModelChangeDivider from "./ModelChangeDivider.tsx";
 import {effectiveTailPart, type ActivityEntry, type ActivityPart} from "./messageParts.ts";
+import {transcriptEntryKey} from "./renderWeight.ts";
 import {blockify} from "./transcript.ts";
 import RunFooter from "./RunFooter.tsx";
 import {collectRunFooters} from "./runFooters.ts";
@@ -190,9 +191,11 @@ const TranscriptList = memo(function TranscriptList({
                 // would remount the row — replaying the entrance
                 // animation, which flashes the whole transcript area on
                 // WebKitGTK (compositing-layer churn under the mask; see
-                // FoldRow's transform-gpu note for the mechanism).
+                // FoldRow's transform-gpu note for the mechanism). The
+                // rule is shared with ChatView's render-window anchor
+                // (renderWeight.ts).
                 const key = block.kind === "message"
-                    ? isUserMessage(block.message) ? block.message.localKey ?? block.message.id : block.message.id
+                    ? transcriptEntryKey(block.message)
                     : block.kind === "activity"
                         ? block.messages[0].id
                         : `model:${block.id}`;
