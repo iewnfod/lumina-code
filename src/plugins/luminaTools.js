@@ -1139,6 +1139,24 @@ const DEV_DISCIPLINE =
   "evidence, question your assumption, and try a genuinely different approach instead of repeating " +
   "yourself. When you switch approaches, say briefly what you tried and why the next attempt differs.";
 
+/** Diagram guidance — a static block pushed to every PRIMARY agent (daily,
+ * build, plan, a user's own). The GUI renders ```mermaid fenced blocks as
+ * diagrams (components/chat/MermaidBlock), but nothing else tells the model
+ * that, so it draws boxes and arrows out of ASCII / box-drawing characters
+ * instead — which misaligns as soon as the font or a CJK glyph width
+ * differs, and reads as a wall of text. The exceptions keep the rule from
+ * over-applying, and the write_document line keeps mermaid SOURCE out of
+ * Word/PPT files, whose block list has no diagram type. Exported for node
+ * tests. */
+export const DIAGRAM_GUIDE =
+  "Diagrams: this harness renders ```mermaid fenced blocks as diagrams. For anything made of nodes " +
+  "and relations — a flowchart, a sequence of interactions, a state machine, a timeline, an " +
+  "architecture or dependency graph — emit a mermaid block (flowchart, sequenceDiagram, " +
+  "stateDiagram-v2, gantt, mindmap, classDiagram, erDiagram) instead of drawing boxes and arrows " +
+  "out of ASCII or box-drawing characters. Exceptions: the user asks for a text diagram, or the " +
+  "content is itself plain text (a file tree, terminal output, a diff). Files written through " +
+  "write_document cannot contain mermaid — express a flow there as numbered steps or a table.";
+
 /** Document & image tool guidance — fallback wording when the current
  * model's input capabilities could not be resolved from ctx.model.list().
  * Capability-aware wording is produced per call by documentToolHintFor()
@@ -2057,6 +2075,10 @@ export default {
           // swallow the daily PRIMARY agent (DAILY_AGENT_ID), which
           // needs both.
           if (HELPER_AGENT_IDS.has(agent)) return;
+          // Diagram guidance — a harness output-format rule like the
+          // document hint below it, so it rides the same slot: before the
+          // user's custom prompt.
+          event.system.push({type: "text", text: DIAGRAM_GUIDE});
           // Resolve the current model's input capabilities (spike-verified
           // on v2.0.11: ctx.model.list() returns {data: Model[]}, event.model
           // is {providerID, id}, and deleting event.tools.vision strips the

@@ -15,6 +15,7 @@ import luminaToolsPlugin, {
     composeTasksDoc,
     configGuideFor,
     customSystemPrompt,
+    DIAGRAM_GUIDE,
     documentReadCorrection,
     documentToolHintFor,
     DOCUMENT_TOOL_HINT,
@@ -716,6 +717,37 @@ test("context hook strips vision tool for image-capable models and keeps it for 
     assert.equal("vision" in unkEvent.tools, true, "vision tool must remain when model capabilities are unknown");
     const unkDocHint = unkEvent.system.find((s) => s.text.startsWith("Document & image reads:"))?.text ?? "";
     assert.equal(unkDocHint, DOCUMENT_TOOL_HINT);
+});
+
+test("context hook injects the diagram guidance for primary agents only", async () => {
+    let contextHandler = null;
+    const ctx = {
+        options: {},
+        tool: {transform: async () => {}},
+        session: {
+            hook: async (name, fn) => {
+                if (name === "context") contextHandler = fn;
+            },
+            context: async () => [],
+            get: async () => ({location: {directory: ""}}),
+        },
+    };
+    await luminaToolsPlugin.setup(ctx);
+    assert.equal(typeof contextHandler, "function");
+    const receives = async (agent) => {
+        const event = {sessionID: "ses_diagram", agent, system: []};
+        await contextHandler(event);
+        return event.system.some((s) => s.text === DIAGRAM_GUIDE);
+    };
+    // Every primary agent — dev's build and plan, and the daily agent.
+    assert.equal(await receives("build"), true);
+    assert.equal(await receives("plan"), true);
+    assert.equal(await receives("lumina-daily"), true);
+    // The single-step vision helper never sees it.
+    assert.equal(await receives("lumina-vision"), false);
+    // The block names the fence the GUI renders and the document boundary.
+    assert.match(DIAGRAM_GUIDE, /```mermaid/);
+    assert.match(DIAGRAM_GUIDE, /write_document/);
 });
 
 // --- tool discovery (search_tools' pure halves) ---

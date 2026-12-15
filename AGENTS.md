@@ -314,6 +314,21 @@ src/
 │                          #   to ALL primary agents including plan
 │                          #   (read-only reads documents too); pure
 │                          #   halves node-tested.
+│                          #   DIAGRAM GUIDANCE (static, every primary
+│                          #   agent — DIAGRAM_GUIDE, pushed right after
+│                          #   the helper gate beside the document hint):
+│                          #   the GUI renders ```mermaid fences
+│                          #   (MermaidBlock) but nothing else told the
+│                          #   model, so it drew boxes and arrows out of
+│                          #   ASCII / box-drawing characters; the block
+│                          #   names the fence + the diagram types, two
+│                          #   exceptions (the user asks for a text
+│                          #   diagram; content that IS text — a file
+│                          #   tree, terminal output, a diff) and the
+│                          #   write_document boundary (no diagram block
+│                          #   type → numbered steps / a table). The daily
+│                          #   workspace AGENTS.md seed is NOT the place
+│                          #   (seeds write only on a missing file).
 │                          #   ALSO search_tools (always-on native): the
 │                          #   discovery window onto tools a mode HIDES
 │                          #   (the daily agent's deny rules) — a static
