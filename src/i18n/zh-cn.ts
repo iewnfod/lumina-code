@@ -171,6 +171,11 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "Appearance": "外观",
     "Light": "浅色",
     "Dark": "深色",
+    // --- 当前模式 / 模式切换按钮（设置页通用）---
+    "Current mode": "当前模式",
+    "Which half of the app is active: Daily or Development": "应用当前处于日常还是开发",
+    "Show mode switcher": "显示模式切换按钮",
+    "Show the Daily / Development switcher at the top of the sidebar": "在侧边栏顶部显示日常 / 开发切换按钮",
     // --- 布局（移动端 —— 平板模式）---
     "Layout": "布局",
     "Which layout the app uses on this device": "应用在此设备上使用的界面布局",

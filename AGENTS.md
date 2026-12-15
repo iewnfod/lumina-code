@@ -870,12 +870,20 @@ src/
 │   │                      #   opencode.json's plugin options; modelVisibility, the
 │   │                      #   disabled-models/disabled-providers pair as
 │   │                      #   ONE key so a provider toggle's double write
-│   │                      #   stays atomic; and sessionPins — the
+│   │                      #   stays atomic; sessionPins — the
 │   │                      #   pinned-session id SET, whose inert-entry
 │   │                      #   rule (an id matching no sidebar row is
 │   │                      #   ignored) is what makes it safe to sync
 │   │                      #   across desktops with entirely different
-│   │                      #   opencode storages), reconciled against the
+│   │                      #   opencode storages; and the daily/dev pair
+│   │                      #   from appMode.ts — appMode (the stored mode
+│   │                      #   PREFERENCE "daily"|"dev", never the effective
+│   │                      #   mode: a git-less machine forces daily at read
+│   │                      #   time and must not upload it over another
+│   │                      #   device's dev) and modeSwitcherVisible
+│   │                      #   (boolean, default true), TWO keys so a mode
+│   │                      #   switch never resends the visibility another
+│   │                      #   device changed), reconciled against the
 │   │                      #   account's authoritative KV on
 │   │                      #   lumina-code-server. CONFLICT POLICY: pure
 │   │                      #   LAST-WRITE-WINS by server write order, NO
@@ -960,7 +968,32 @@ src/
 │   │                      #   absent (install failed / catalog loading) so
 │   │                      #   daily never faces an empty picker. Shared by
 │   │                      #   ComposerToolbar's picker and useSessionFlow's
-│   │                      #   staged/default agent derivations.
+│   │                      #   staged/default agent derivations. THE
+│   │                      #   SWITCHER VISIBILITY preference (the
+│   │                      #   settings page's "Show mode switcher"
+│   │                      #   switch; store key
+│   │                      #   lumina-code:mode-switcher-visible, default
+│   │                      #   on, the default persisting as absence)
+│   │                      #   hides only the sidebar's switcher ROW —
+│   │                      #   the two-page slider, the keyboard shortcut
+│   │                      #   and the settings row keep switching modes.
+│   │                      #   BOTH the mode and the visibility are
+│   │                      #   MULTI-CLIENT SYNCED settings (the "appMode"
+│   │                      #   and "modeSwitcherVisible" keys of
+│   │                      #   opencode/settingsSync.ts — the sessionPins
+│   │                      #   pattern for pure client-local state):
+│   │                      #   setAppMode / setModeSwitcherVisible mark
+│   │                      #   their key dirty on a CHANGE, the engine
+│   │                      #   lands other devices' values through the
+│   │                      #   SILENT applySyncedAppMode /
+│   │                      #   applySyncedModeSwitcherVisible, and the
+│   │                      #   IO adapters appModeIo /
+│   │                      #   modeSwitcherVisibleIo read the STORED
+│   │                      #   preference — never the effective mode a
+│   │                      #   git-less machine forces. A landing re-renders
+│   │                      #   exactly like a user switch, so useSessionFlow's
+│   │                      #   mode-switch effect moves the view to the new
+│   │                      #   half on the adopting device.
 │   │                      #   node-testable (storage-stub + query re-import).
 │   ├── defaultWorkspace.ts # THE DAILY WORKSPACE: ~/Documents/LuminaWorkspace
 │   │                      #   — the mode's fixed working AREA (a
@@ -2996,7 +3029,12 @@ src/
     │                      #   row entirely (the probe itself fires at
     │                      #   the CONNECTION
     │                      #   level in AppBody — this bar is lazily
-    │                      #   mounted in the phone drawer; appMode.ts),
+    │                      #   mounted in the phone drawer; appMode.ts;
+    │                      #   the settings page's "Show mode switcher"
+    │                      #   switch — appMode's modeSwitcherVisible,
+    │                      #   default on, account-synced — hides the ROW
+    │                      #   only: the slider, the shortcut and the
+    │                      #   settings row keep switching modes),
     │                      #   INACTIVE-TAB STATUS: the mode NOT in
     │                      #   focus wears the sidebar row's own
     │                      #   indicators — the breathing lavender dot
@@ -4515,6 +4553,13 @@ src/
     │                      #   (SystemPromptSection.tsx) and the Blur my
     │                      #   Shell rows (BlurMyShellSettings.tsx) are files
     │                      #   now; SectionHeader is shared with About.
+    │                      #   The daily/dev "Current mode" OptionRow
+    │                      #   (selected = the EFFECTIVE mode; dev
+    │                      #   disabled unless git is confirmed — the
+    │                      #   sidebar's git gate — with the reason in the
+    │                      #   row description, OptionRow's `disabled`
+    │                      #   option) + the "Show mode switcher" Switch
+    │                      #   (both from appMode.ts, account-synced), the
     │                      #   activity-panel mode OptionRow (auto
     │                      #   collapse / always open), the desktop-
     │                      #   notification tier OptionRow + focus-mute
@@ -5654,7 +5699,9 @@ src/
 │   │              authoritative KV (synced_settings, PK(user_id,key))
 │   │              behind GET/PUT /api/settings. getSyncedSettings +
 │   │              putSyncedSettings with a key whitelist (mirrors the
-│   │              frontend's SyncedKey) and a 64KB value ceiling; the
+│   │              frontend's SyncedKey — plugin options, model
+│   │              visibility, session pins, the daily/dev appMode +
+│   │              modeSwitcherVisible pair) and a 64KB value ceiling; the
 │   │              server stamps updated_at ITSELF (LWW order + freshness
 │   │              — client clocks are never compared). Deliberately NO
 │   │              revision/CAS gate: a PUT is an intentional overwrite

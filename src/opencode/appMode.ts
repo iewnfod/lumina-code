@@ -5,6 +5,13 @@ import {createModuleStore} from "../lib/moduleStore.ts";
 import type {Backend} from "../backend/backend.ts";
 import type {AgentSession} from "../backend/types.ts";
 import {LUMINA_DAILY_AGENT_ID} from "./toolPluginConfig.ts";
+import {
+    markSettingsSyncDirty,
+    parseSyncedValue,
+    serializeSyncedValue,
+    SYNCED_DEFAULTS,
+    type SyncedKeyIo,
+} from "./settingsSync.ts";
 
 /**
  * The app's DAILY/DEV mode split — which half of the sidebar's session
@@ -43,6 +50,22 @@ import {LUMINA_DAILY_AGENT_ID} from "./toolPluginConfig.ts";
  * (BootScreen) also waits on the attempt's SETTLEMENT (the probed
  * flag) — the reveal's first frame must carry the final mode state,
  * not a switcher that pops in after.
+ *
+ * THE SWITCHER VISIBILITY preference (the settings page's "Show mode
+ * switcher" switch, default on) hides only the sidebar's switcher ROW
+ * — the keyboard shortcut, the settings page and the two-page slider
+ * keep working, so a hidden switcher never strands the user in one
+ * half.
+ *
+ * BOTH the mode preference and the switcher visibility are MULTI-CLIENT
+ * SYNCED settings (opencode/settingsSync.ts — the "appMode" and
+ * "modeSwitcherVisible" keys, the sessionPins pattern for pure
+ * client-local state): a user change marks its key dirty (the sync
+ * engine uploads), and the engine lands other devices' values through
+ * the SILENT applies below. The synced "appMode" value is the stored
+ * PREFERENCE, never the effective mode — a git-less machine forces
+ * "daily" at read time and must not upload that forced value over
+ * another device's "dev".
  */
 
 export type AppMode = "daily" | "dev";
@@ -76,9 +99,32 @@ export function useAppMode(): AppMode {
 }
 
 /** Switch modes and persist; never throws. The dev half is only
- *  ENTERABLE while git is confirmed available (see the gate above). */
+ *  ENTERABLE while git is confirmed available (see the gate above).
+ *  A changed value marks the "appMode" sync key dirty. */
 export function setAppMode(mode: AppMode): void {
-    store.set(mode);
+    if (store.set(mode)) markSettingsSyncDirty("appMode");
+}
+
+// --- The switcher visibility preference (settings page switch) ---
+
+const switcherStore = createPersistedStore<boolean>({
+    key: "lumina-code:mode-switcher-visible",
+    label: "mode switcher visibility",
+    // Absence and any malformed value read as the default (shown).
+    read: (raw) => raw !== "false",
+    // The default persists as absence.
+    write: (visible) => (visible ? null : "false"),
+});
+
+/** Whether the sidebar's mode switcher row renders; default true. */
+export function useModeSwitcherVisible(): boolean {
+    return useSyncExternalStore(switcherStore.subscribe, switcherStore.get);
+}
+
+/** Show/hide the sidebar's mode switcher row. Never throws. A changed
+ *  value marks the "modeSwitcherVisible" sync key dirty. */
+export function setModeSwitcherVisible(visible: boolean): void {
+    if (switcherStore.set(visible)) markSettingsSyncDirty("modeSwitcherVisible");
 }
 
 // --- Git availability (the dev-mode gate) ---
@@ -158,6 +204,57 @@ export function useGitProbe(api: GitProbeBackend | null): void {
     useEffect(() => {
         if (api) void probeGitAvailability(api);
     }, [api]);
+}
+
+// --- The settings-sync landing half (the sessionPins pattern) -----------
+
+/** Replace the stored mode PREFERENCE from a synced value — SILENT
+ *  (landing never marks dirty, or the value would bounce straight back).
+ *  Subscribers re-render exactly as on a user switch: useSessionFlow's
+ *  mode-switch effect runs and moves the view to the new half. */
+export function applySyncedAppMode(mode: AppMode): void {
+    store.set(mode);
+}
+
+/** Replace the switcher visibility from a synced value — SILENT. */
+export function applySyncedModeSwitcherVisible(visible: boolean): void {
+    switcherStore.set(visible);
+}
+
+/** The "appMode" sync key's IO adapter — see opencode/settingsSync.ts.
+ *  Reads the stored preference (the persisted value is a bare word, the
+ *  wire form is its JSON string). */
+export function appModeIo(): SyncedKeyIo {
+    return {
+        readLocal() {
+            const wire = serializeSyncedValue("appMode", store.get());
+            return Promise.resolve(wire ?? SYNCED_DEFAULTS.appMode);
+        },
+        async applyLocal(raw: string) {
+            const value = parseSyncedValue("appMode", raw);
+            if (value === "daily" || value === "dev") {
+                applySyncedAppMode(value);
+                return true;
+            }
+            return false;
+        },
+    };
+}
+
+/** The "modeSwitcherVisible" sync key's IO adapter. */
+export function modeSwitcherVisibleIo(): SyncedKeyIo {
+    return {
+        readLocal() {
+            const wire = serializeSyncedValue("modeSwitcherVisible", switcherStore.get());
+            return Promise.resolve(wire ?? SYNCED_DEFAULTS.modeSwitcherVisible);
+        },
+        async applyLocal(raw: string) {
+            const value = parseSyncedValue("modeSwitcherVisible", raw);
+            if (typeof value !== "boolean") return false;
+            applySyncedModeSwitcherVisible(value);
+            return true;
+        },
+    };
 }
 
 // --- Session-side derivation ---

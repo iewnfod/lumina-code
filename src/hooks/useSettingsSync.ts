@@ -17,6 +17,7 @@ import {
     type SyncedKeyIo,
 } from "../opencode/settingsSync.ts";
 import {ensureLuminaToolsPlugin} from "../opencode/useLuminaTools.ts";
+import {appModeIo, modeSwitcherVisibleIo} from "../opencode/appMode.ts";
 import {asOpenCode} from "../backend/opencode/index.ts";
 import {modelVisibilityIo} from "./useDisabledModels.ts";
 import {sessionPinsIo} from "./useSessionPins.ts";
@@ -104,6 +105,8 @@ export function useSettingsSync(): void {
             ),
             modelVisibility: modelVisibilityIo(),
             sessionPins: sessionPinsIo(),
+            appMode: appModeIo(),
+            modeSwitcherVisible: modeSwitcherVisibleIo(),
         };
 
         let inFlight = false;

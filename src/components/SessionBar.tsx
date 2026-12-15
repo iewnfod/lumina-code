@@ -16,7 +16,7 @@ import {useScrollEdges, type ScrollEdges, fadeClasses} from "../hooks/useScrollE
 import {useSidebarResizing, useSidebarWidth} from "../hooks/useSidebarWidth.ts";
 import {getCollapsedFolders, setCollapsedFolders, useCollapsedFolders} from "../hooks/useCollapsedFolders.ts";
 import {groupByDirectory, groupByTime, orderSessions, projectDirOf, summarizeModeActivity, type ModeActivitySummary, type SessionInfo, type TimeBucketId} from "./sessionGrouping.ts";
-import {setAppMode, useAppMode, useGitAvailable} from "../opencode/appMode.ts";
+import {setAppMode, useAppMode, useGitAvailable, useModeSwitcherVisible} from "../opencode/appMode.ts";
 import {useWorktreeDirs} from "../opencode/worktreeSessions.ts";
 import {toggleSessionPin, useSessionPins} from "../hooks/useSessionPins.ts";
 import SessionFolder, {MAX_PLAIN_VISIBLE_SESSIONS, MAX_VISIBLE_SESSIONS} from "./SessionFolder.tsx";
@@ -109,7 +109,12 @@ export default function SessionBar(props: SessionBarProps) {
     // verdict.
     const mode = useAppMode();
     const git = useGitAvailable();
-    const showSwitcher = git !== null;
+    // The settings page's "Show mode switcher" switch (default on) hides
+    // the ROW only: the two-page slider, the keyboard shortcut and the
+    // settings page keep switching modes, so hiding it never strands
+    // the user in one half.
+    const switcherVisible = useModeSwitcherVisible();
+    const showSwitcher = git !== null && switcherVisible;
     // The TWO-PAGE slider exists only on a confirmed git machine: with
     // git missing, useAppMode forces "daily", so the dev page would be
     // unreachable dead weight — the list renders as the plain single

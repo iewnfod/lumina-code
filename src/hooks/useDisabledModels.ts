@@ -211,7 +211,9 @@ export function modelVisibilityIo(): SyncedKeyIo {
         },
         async applyLocal(raw: string) {
             const value = parseSyncedValue("modelVisibility", raw);
-            if (value === null || typeof value === "string" || Array.isArray(value)) return false;
+            // parseSyncedValue's union carries non-object members for the
+            // other keys (strings, booleans) — only an object shape lands.
+            if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
             applySyncedModelVisibility(value);
             logInfo("Applied synced model visibility").catch(() => {});
             return true;

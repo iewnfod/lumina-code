@@ -32,7 +32,11 @@ test("serializeSyncedValue round-trips every key", () => {
                   ? ["ses_aaa", "ses_bbb"]
                   : key === "permissionJudgeLevel"
                     ? "aggressive" // this key only takes a real level
-                    : "some value";
+                    : key === "appMode"
+                      ? "dev" // this key only takes a real mode
+                      : key === "modeSwitcherVisible"
+                        ? false // the boolean key, away from its default
+                        : "some value";
         const wire = serializeSyncedValue(key, value);
         assert.ok(wire !== null);
         assert.deepEqual(parseSyncedValue(key, wire), value);
@@ -63,6 +67,28 @@ test("serializeSyncedValue rejects malformed shapes", () => {
     assert.equal(serializeSyncedValue("sessionPins", "ses_x"), null);
     assert.equal(serializeSyncedValue("sessionPins", ["ses_x", ""]), null);
     assert.equal(serializeSyncedValue("sessionPins", [5]), null);
+});
+
+test("appMode syncs as one of the two modes, default daily", () => {
+    assert.equal(serializeSyncedValue("appMode", "dev"), JSON.stringify("dev"));
+    assert.equal(parseSyncedValue("appMode", JSON.stringify("daily")), "daily");
+    assert.equal(SYNCED_DEFAULTS.appMode, JSON.stringify("daily"));
+    // Anything else is malformed — never applied, never uploaded.
+    assert.equal(serializeSyncedValue("appMode", "build"), null);
+    assert.equal(serializeSyncedValue("appMode", true), null);
+    assert.equal(parseSyncedValue("appMode", JSON.stringify("Daily")), null);
+    // The store's BARE persisted word is not a wire value.
+    assert.equal(parseSyncedValue("appMode", "dev"), null);
+});
+
+test("modeSwitcherVisible syncs as a boolean, default on", () => {
+    assert.equal(serializeSyncedValue("modeSwitcherVisible", false), "false");
+    assert.equal(parseSyncedValue("modeSwitcherVisible", "true"), true);
+    assert.equal(SYNCED_DEFAULTS.modeSwitcherVisible, "true");
+    // Strings and numbers never pass for a boolean key.
+    assert.equal(serializeSyncedValue("modeSwitcherVisible", "false"), null);
+    assert.equal(parseSyncedValue("modeSwitcherVisible", JSON.stringify("true")), null);
+    assert.equal(parseSyncedValue("modeSwitcherVisible", "1"), null);
 });
 
 test("parseSyncedValue rejects non-JSON and wrong-typed JSON", () => {
@@ -97,6 +123,8 @@ const LOCAL = {
     permissionJudgeLevel: JSON.stringify("aggressive"),
     modelVisibility: JSON.stringify({disabled: ["x/y"], providers: []}),
     sessionPins: JSON.stringify(["ses_a", "ses_b"]),
+    appMode: JSON.stringify("dev"),
+    modeSwitcherVisible: JSON.stringify(false),
 };
 
 function planOf(input: Partial<Parameters<typeof planSettingsSync>[0]>) {
@@ -182,6 +210,25 @@ test("bootstrap guard does not fire for default local values", () => {
     });
     assert.equal(plan.applies.systemPrompt, server.systemPrompt);
     assert.equal(plan.uploads.systemPrompt, undefined);
+});
+
+test("a default daily mode and a shown switcher need no upload", () => {
+    const modes = planOf({
+        local: {appMode: SYNCED_DEFAULTS.appMode, modeSwitcherVisible: SYNCED_DEFAULTS.modeSwitcherVisible},
+    });
+    assert.deepEqual(modes, {uploads: {}, applies: {}, settled: ["appMode", "modeSwitcherVisible"]});
+});
+
+test("the mode lands from the server without dragging the switcher key", () => {
+    // Per-key last-write-wins: adopting another device's mode leaves the
+    // switcher visibility alone.
+    const plan = planOf({
+        server: {...LOCAL, appMode: JSON.stringify("daily")},
+        everSynced: new Set(SYNCED_KEYS),
+    });
+    assert.equal(plan.applies.appMode, JSON.stringify("daily"));
+    assert.equal(plan.applies.modeSwitcherVisible, undefined);
+    assert.ok(plan.settled.includes("modeSwitcherVisible"));
 });
 
 // ---------------------------------------------------------------------------

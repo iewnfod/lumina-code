@@ -112,3 +112,14 @@ describe("listSyncedSettings", () => {
       permissionJudgeLevel: '"aggressive"',
     });
   });
+
+  it("stores the daily/dev keys (appMode, modeSwitcherVisible), each write independent", async () => {
+    const {db, u1} = await setup();
+    putSyncedSettings(db, u1.id, {appMode: '"dev"'});
+    putSyncedSettings(db, u1.id, {modeSwitcherVisible: "false"});
+    // The visibility write must not touch the mode row.
+    expect(getSyncedSettings(db, u1.id)).toEqual({
+      appMode: '"dev"',
+      modeSwitcherVisible: "false",
+    });
+  });

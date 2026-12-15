@@ -37,6 +37,8 @@ export const SYNCED_KEYS = [
   "permissionJudgeLevel",
   "modelVisibility",
   "sessionPins",
+  "appMode",
+  "modeSwitcherVisible",
 ] as const;
 
 export type SyncedSettingKey = (typeof SYNCED_KEYS)[number];

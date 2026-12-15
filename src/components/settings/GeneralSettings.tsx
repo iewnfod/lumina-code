@@ -11,6 +11,13 @@ import {setStatsPanelMode, useStatsPanelMode} from "../../hooks/useStatsPanelMod
 import {setNotificationSettings, useNotificationSettings} from "../../hooks/useNotificationMode.ts";
 import {setWindowOutline, useWindowOutline} from "../../hooks/useWindowOutline.ts";
 import {setTypography, useTypography} from "../../hooks/useTypography.ts";
+import {
+    setAppMode,
+    setModeSwitcherVisible,
+    useAppMode,
+    useGitAvailable,
+    useModeSwitcherVisible,
+} from "../../opencode/appMode.ts";
 import {whileHoverTap} from "../../lib/motion.ts";
 import {isLinux, isMobileApp} from "../../lib/platform.ts";
 import {
@@ -31,7 +38,8 @@ import BlurMyShellSettings from "./BlurMyShellSettings.tsx";
 import SystemPromptSection from "./SystemPromptSection.tsx";
 
 /**
- * The settings modal's General pane: language, appearance, desktop
+ * The settings modal's General pane: language, appearance, the
+ * daily/dev mode and the sidebar switcher's visibility, desktop
  * notifications (three tiers + focus mute), the Linux window outline,
  * a Typography section (one control per row — family input, size
  * stepper), and the custom system prompt section (a server-config
@@ -46,7 +54,10 @@ import SystemPromptSection from "./SystemPromptSection.tsx";
  * ButtonGroup (ghost, sm): the selected option carries the same
  * lavender accent as the rail's selected tab, idle labels in
  * inactiveText. The group's own tokens (--accent, --focus) are pinned
- * to the brand palette in main.css. */
+ * to the brand palette in main.css. An option may be `disabled`; the
+ * reason belongs in the ROW's description — wrapping a button in Hint
+ * would make the tooltip the group's direct child and swallow the
+ * variant/size injection (see the note inside). */
 function OptionRow({
     label,
     description,
@@ -56,7 +67,7 @@ function OptionRow({
 }: {
     label: string;
     description?: string;
-    options: {value: string; text: string}[];
+    options: {value: string; text: string; disabled?: boolean}[];
     selected: string | null;
     onSelect: (value: string) => void;
 }) {
@@ -85,6 +96,7 @@ function OptionRow({
                         ...(index > 0 ? [<ButtonGroup.Separator key={`${option.value}-sep`}/>] : []),
                         <HeroUIButton
                             key={option.value}
+                            isDisabled={option.disabled}
                             onPress={() => onSelect(option.value)}
                             style={
                                 active
@@ -164,6 +176,12 @@ export default function GeneralSettings({api}: {api: Backend | null}) {
     const panelMode = useStatsPanelMode();
     const notifications = useNotificationSettings();
     const typography = useTypography();
+    // The daily/dev split (opencode/appMode.ts). The selected option is
+    // the EFFECTIVE mode (a git-less machine forces daily); dev is
+    // enterable only on a CONFIRMED git machine — the sidebar's rule.
+    const appMode = useAppMode();
+    const git = useGitAvailable();
+    const switcherVisible = useModeSwitcherVisible();
 
     // Language names stay in their own language regardless of the active
     // one (same convention as the old title-bar language menu); the
@@ -198,6 +216,11 @@ export default function GeneralSettings({api}: {api: Backend | null}) {
         {value: "minimal", text: t["Runs only"]},
         {value: "full", text: t["Full"]},
     ];
+    const devLocked = git !== true;
+    const modeOptions = [
+        {value: "daily", text: t["Daily"]},
+        {value: "dev", text: t["Development"], disabled: devLocked},
+    ];
 
     return (
         <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 lum-fade-top lum-fade-bottom lum-fade-md">
@@ -227,6 +250,42 @@ export default function GeneralSettings({api}: {api: Backend | null}) {
                         setThemePreference(value as ThemePreference);
                     }}
                 />
+                {/* The daily/dev split — the same switch as the sidebar's
+                    tabs and the keyboard shortcut. While dev is locked
+                    (no confirmed git) the description says why instead
+                    of describing the setting. */}
+                <OptionRow
+                    label={t["Current mode"]}
+                    description={
+                        devLocked
+                            ? t["Install git to use development mode"]
+                            : t["Which half of the app is active: Daily or Development"]
+                    }
+                    options={modeOptions}
+                    selected={appMode}
+
+                    onSelect={(value) => {
+                        if (value !== "daily" && value !== "dev") return;
+                        info(`App mode set to ${value} from settings`).catch(() => {});
+                        setAppMode(value);
+                    }}
+                />
+                {/* Hides only the sidebar's switcher row; the shortcut and
+                    the row above keep switching modes. */}
+                <SettingRow
+                    label={t["Show mode switcher"]}
+                    description={t["Show the Daily / Development switcher at the top of the sidebar"]}
+                >
+                    <Switch
+                        checked={switcherVisible}
+
+                        label={switcherVisible ? t["Enabled"] : t["Disabled"]}
+                        onChange={(next) => {
+                            info(`Mode switcher visibility set to ${next} from settings`).catch(() => {});
+                            setModeSwitcherVisible(next);
+                        }}
+                    />
+                </SettingRow>
                 {/* The mobile app's layout (tablet mode): phone chrome vs
                     the desktop layout (docked sidebar, tab-rail settings,
                     centered modals — the remote opencode connection is

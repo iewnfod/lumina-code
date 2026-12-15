@@ -177,6 +177,11 @@ const enUs = {
     "Appearance": "Appearance",
     "Light": "Light",
     "Dark": "Dark",
+    // --- Current mode / mode switcher (settings, General) ---
+    "Current mode": "Current mode",
+    "Which half of the app is active: Daily or Development": "Which half of the app is active: Daily or Development",
+    "Show mode switcher": "Show mode switcher",
+    "Show the Daily / Development switcher at the top of the sidebar": "Show the Daily / Development switcher at the top of the sidebar",
     // --- Layout (mobile app — tablet mode) ---
     "Layout": "Layout",
     "Which layout the app uses on this device": "Which layout the app uses on this device",

@@ -26,8 +26,10 @@ import {
  *    desktop's copy through the frp direct route, so for them the sync
  *    is usually a no-op; the server's authoritative copy is what
  *    carries the value to a SECOND desktop;
- *  - modelVisibility is pure client-local state (useDisabledModels' two
- *    stores) — the server is its ONLY sync path.
+ *  - client-local preference keys are pure client state with the
+ *    server as their ONLY sync path: modelVisibility (useDisabledModels'
+ *    two stores), sessionPins (useSessionPins) and the daily/dev pair —
+ *    appMode + modeSwitcherVisible (appMode).
  *
  * CONFLICT POLICY (deliberate — see the server module for the full
  * rationale): pure LAST-WRITE-WINS by server write order, NO revision
@@ -63,7 +65,14 @@ import {
  * sessionPins' inertness rule: a synced session id that matches no row
  * (a second desktop's opencode storage holds entirely different ids)
  * is silently ignored — the set lands as-is and the sidebar's ordering
- * only ever matches what it can see. */
+ * only ever matches what it can see.
+ *
+ * appMode's rule: the synced value is the stored PREFERENCE, not the
+ * effective mode — a machine without git forces "daily" at read time
+ * (appMode's useAppMode) and must never upload that forced value over
+ * another device's "dev". The two daily/dev keys are separate on
+ * purpose: switching the mode must not resend (or reset) the switcher
+ * visibility another device just changed. */
 export const SYNCED_KEYS = [
     "systemPrompt",
     "visionModel",
@@ -71,6 +80,8 @@ export const SYNCED_KEYS = [
     "permissionJudgeLevel",
     "modelVisibility",
     "sessionPins",
+    "appMode",
+    "modeSwitcherVisible",
 ] as const;
 
 export type SyncedKey = (typeof SYNCED_KEYS)[number];
@@ -86,6 +97,10 @@ export type PluginSyncKey = "systemPrompt" | "visionModel" | "permissionJudge" |
 
 function isJudgeLevel(value: unknown): value is JudgeLevel {
     return (JUDGE_LEVELS as readonly unknown[]).includes(value);
+}
+
+function isAppMode(value: unknown): value is "daily" | "dev" {
+    return value === "daily" || value === "dev";
 }
 
 /** modelVisibility's value shape — the disabled-model keys
@@ -107,6 +122,8 @@ export const SYNCED_DEFAULTS: Record<SyncedKey, string> = {
     permissionJudgeLevel: JSON.stringify("standard"),
     modelVisibility: JSON.stringify({disabled: [], providers: []} satisfies ModelVisibilityValue),
     sessionPins: JSON.stringify([]),
+    appMode: JSON.stringify("daily"),
+    modeSwitcherVisible: JSON.stringify(true),
 };
 
 /** Serialize a typed value into its wire (JSON string) form, strictly
@@ -115,6 +132,12 @@ export const SYNCED_DEFAULTS: Record<SyncedKey, string> = {
 export function serializeSyncedValue(key: SyncedKey, value: unknown): string | null {
     if (key === "permissionJudgeLevel") {
         return isJudgeLevel(value) ? JSON.stringify(value) : null;
+    }
+    if (key === "appMode") {
+        return isAppMode(value) ? JSON.stringify(value) : null;
+    }
+    if (key === "modeSwitcherVisible") {
+        return typeof value === "boolean" ? JSON.stringify(value) : null;
     }
     if (key === "systemPrompt" || key === "visionModel" || key === "permissionJudge") {
         return typeof value === "string" ? JSON.stringify(value) : null;
@@ -159,7 +182,7 @@ function serializeModelVisibility(value: unknown): string | null {
 export function parseSyncedValue(
     key: SyncedKey,
     raw: string,
-): string | string[] | ModelVisibilityValue | null {
+): string | boolean | string[] | ModelVisibilityValue | null {
     let parsed: unknown;
     try {
         parsed = JSON.parse(raw);
@@ -168,6 +191,12 @@ export function parseSyncedValue(
     }
     if (key === "permissionJudgeLevel") {
         return isJudgeLevel(parsed) ? parsed : null;
+    }
+    if (key === "appMode") {
+        return isAppMode(parsed) ? parsed : null;
+    }
+    if (key === "modeSwitcherVisible") {
+        return typeof parsed === "boolean" ? parsed : null;
     }
     if (key === "systemPrompt" || key === "visionModel" || key === "permissionJudge") {
         return typeof parsed === "string" ? parsed : null;
