@@ -147,7 +147,7 @@ Blocking server→user channels: a pending ask parks the session's execution.
 | Method | Consumers | Notes |
 |---|---|---|
 | `readTextFile(directory, name): Promise<string \| null>` | `components/chat/AttachmentPreview.tsx`, `components/chat/useGateCards.ts`, `components/composer/BranchPicker.tsx`, `opencode/configFiles.ts`, `opencode/defaultWorkspace.ts`, `opencode/planDocuments.ts`, `opencode/projectPermissions.ts`, `opencode/sessionWhitelistSync.ts`, `components/stats/DocumentPreviewBody.tsx`, `opencode/useDirectoryBranch.ts`, `opencode/useExtensions.ts`, `opencode/useLuminaTools.ts`, `opencode/useOfficeTools.ts` | `null` = absent. Every other failure THROWS — a failed read must never be treated as absent. |
-| `readFileBlob(directory, name): Promise<Blob \| null>` | `components/chat/AttachmentPreview.tsx`, `opencode/planDocuments.ts`, `components/stats/DocumentPreviewBody.tsx` | Binary twin of the above. |
+| `readFileBlob(directory, name): Promise<Blob \| null>` | `components/chat/AttachmentPreview.tsx`, `components/chat/Markdown.tsx`, `opencode/planDocuments.ts`, `components/stats/DocumentPreviewBody.tsx` | Binary twin of the above. |
 | `writeTextFile(absolutePath, content): Promise<void>` | `components/chat/useGateCards.ts`, `opencode/defaultWorkspace.ts`, `opencode/projectPermissions.ts`, `opencode/sessionWhitelistSync.ts`, `components/settings/ModelSettings.tsx`, `opencode/useExtensions.ts`, `opencode/useLuminaTools.ts`, `opencode/useOfficeTools.ts` | Absolute paths; creates parent directories. |
 | `writeBinaryFile(absolutePath, bytes): Promise<void>` | `opencode/visionAttachments.ts` | Binary twin of the above. |
 

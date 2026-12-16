@@ -417,6 +417,9 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "No in-app preview — this document was not generated here": "暂无应用内预览 — 该文档不是在此应用中生成的",
     "Failed to load this image": "图片加载失败",
     "This document was modified outside the app — preview may be outdated": "文档已在应用外被修改，预览内容可能过期",
+    "Image unavailable": "图片无法显示",
+    "Failed to load this document": "文档加载失败",
+    "This file is too large to preview in the app": "文件过大，无法在应用内预览",
     // --- Server（自部署 lumina-code-server） ---
     "Server": "服务器",
     "Remote access": "远程访问",

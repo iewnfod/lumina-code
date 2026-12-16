@@ -94,10 +94,12 @@ export function requestStatsFileDrill(file: WorkspaceDiffEntry): void {
     publishDrill({kind: "file", file});
 }
 
-/** Ask the stats panel to expand and show an office document's
- *  structure preview (DocumentPreviewBody). The row may be constructed
- *  with size 0 by a caller that has not scanned (an unknown size reads
- *  as fresh — the card's live resolution swaps in the scanned row with
+/** Ask the stats panel to expand and show this document's in-app
+ *  preview (DocumentPreviewBody — office structure, image pixels or
+ *  rendered markdown; Markdown's document links call it for office,
+ *  image and markdown hrefs alike). The row may be constructed with
+ *  size 0 by a caller that has not scanned (an unknown size reads as
+ *  fresh — the card's live resolution swaps in the scanned row with
  *  the real byte count for the staleness check). */
 export function requestStatsDocumentDrill(doc: DocRow): void {
     publishDrill({kind: "document", doc});

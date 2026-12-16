@@ -1,5 +1,6 @@
 import type {UserMessageFile} from "../../backend/types.ts";
 import {dataUriToBytes, type DivertedAttachment} from "../../opencode/visionAttachments.ts";
+import {isOfficeDocument} from "../../opencode/docstruct.ts";
 
 /**
  * Pure planning for the user bubble's attachment-chip previews (the
@@ -15,6 +16,12 @@ import {dataUriToBytes, type DivertedAttachment} from "../../opencode/visionAtta
  * slash, name = the segment after it (the flat shape the config
  * reads already use; nested names also work, see ChatView's plan-file
  * probe, but a split keeps directory arbitrary).
+ *
+ * It is also the home of the PATH → "does this open an in-app
+ * preview, and how" rules shared by the workspace-activity panel's
+ * document rows and the Markdown renderer's document links and local
+ * images: isImagePath / isMarkdownPath / isPreviewableDocument /
+ * absoluteWorkspacePath / resolveMarkdownImage.
  *
  * Node-testable (attachmentPreview.test.ts).
  */
@@ -96,6 +103,67 @@ export function previewKind(name: string | undefined, mime: string | undefined):
  *  workspace panel's document rows. */
 export function isImagePath(path: string): boolean {
     return previewKind(path, undefined) === "image";
+}
+
+/** Markdown document extensions — the files the workspace panel's
+ *  document rows and Markdown's document links open as an IN-APP
+ *  rendered preview. */
+const MARKDOWN_EXT = new Set(["md", "markdown"]);
+
+/** Whether a bare PATH names a Markdown document (.md / .markdown) —
+ *  the extension rule, mime-less (isImagePath's sibling). */
+export function isMarkdownPath(path: string): boolean {
+    return MARKDOWN_EXT.has(extensionOf(path));
+}
+
+/** Whether a document opens an IN-APP preview in the workspace-activity
+ *  panel — office structure, image pixels, or rendered markdown. The
+ *  ONE rule behind the panel's document rows AND the Markdown renderer's
+ *  document links, so the two entry points cannot drift apart. */
+export function isPreviewableDocument(path: string): boolean {
+    return isImagePath(path) || isMarkdownPath(path) || isOfficeDocument(path);
+}
+
+/** Resolve a markdown href/src to an ABSOLUTE path: a leading-slash
+ *  path as is, a relative value joined onto the workspace (its `./`
+ *  prefix dropped). null for scheme URLs, protocol-relative values
+ *  (`//host/…` is a URL, not a path), empty values and relative values
+ *  with no workspace. %-encodings are decoded defensively — markdown
+ *  sources usually keep non-ASCII verbatim, but an encoded path (spaces,
+ *  brackets) must not defeat the extension check; a lone '%' survivor is
+ *  taken verbatim. */
+export function absoluteWorkspacePath(value: string, workspace: string | null): string | null {
+    let decoded: string;
+    try {
+        decoded = decodeURIComponent(value);
+    } catch {
+        decoded = value;
+    }
+    if (decoded.startsWith("//")) return null;
+    if (decoded.startsWith("/")) return decoded;
+    if (!workspace || decoded === "" || /^[a-z][a-z0-9+.-]*:/i.test(decoded)) return null;
+    return `${workspace.replace(/\/+$/, "")}/${decoded.replace(/^\.?\//, "")}`;
+}
+
+/** How one markdown image reaches the screen. `read` names a LOCAL
+ *  file to fetch through fs/read (rendered from a blob URL); `direct`
+ *  renders its src as given. */
+export type MarkdownImageSource =
+    | {kind: "direct"; src: string}
+    | {kind: "read"; directory: string; name: string};
+
+/** Resolve a markdown image's src against the workspace directory the
+ *  enclosing Markdown renders for. A LOCAL image — an absolute path, or
+ *  a path relative to the workspace — is read through fs/read; every
+ *  other src (http(s) URLs, non-image extensions, a relative path under
+ *  a consumer that provides no workspace, an empty src) renders as
+ *  given. */
+export function resolveMarkdownImage(src: string | undefined, workspace: string | null): MarkdownImageSource {
+    const absolute = typeof src === "string" ? absoluteWorkspacePath(src, workspace) : null;
+    if (absolute === null) return {kind: "direct", src: src ?? ""};
+    const target = splitFilePath(absolute);
+    if (!target || !isImagePath(target.name)) return {kind: "direct", src: src ?? ""};
+    return {kind: "read", directory: target.directory, name: target.name};
 }
 
 /** Split an absolute path (or a `file://` URI) into fs/read's location

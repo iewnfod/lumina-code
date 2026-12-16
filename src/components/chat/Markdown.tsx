@@ -1,4 +1,4 @@
-import {memo, createContext, useContext, type ReactNode} from "react";
+import {memo, createContext, useContext, useEffect, useMemo, useState, type ReactNode} from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -6,12 +6,16 @@ import rehypeKatex from "rehype-katex";
 // KaTeX's own stylesheet + fonts are imported in main.css (NOT here) —
 // see the note there: a component-level CSS import rides the JS chunk's
 // injection, which a long-lived dev webview's HMR can fail to deliver.
+import {warn} from "@tauri-apps/plugin-log";
 import {rehypeInlineStyles} from "./rehypeStyles.ts";
 import {openExternalUrl} from "../../lib/openExternal.ts";
+import {useColors} from "../../hooks/colors.tsx";
+import {useI18n} from "../../hooks/i18n.tsx";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
-import {isOfficeDocument} from "../../opencode/docstruct.ts";
+import {useConnection} from "../../backend/connectionContext.tsx";
 import {requestStatsDocumentDrill} from "../../hooks/useStatsPanelMode.ts";
 import {fileIconUrl} from "../../lib/fileIcons.ts";
+import {absoluteWorkspacePath, isPreviewableDocument, resolveMarkdownImage} from "./attachmentPreview.ts";
 import {splitMarkdownBlocks} from "./markdownBlocks.ts";
 import {normalizeMathDelimiters} from "./markdownMath.ts";
 import {mdCodeLanguage, mdCodeText} from "./mdCodeText.ts";
@@ -24,6 +28,12 @@ import MermaidBlock from "./MermaidBlock.tsx";
  * in main.css so the chat typography stays part of the design-token system
  * (radii, mono font) instead of a parallel stylesheet. Links open in the
  * system browser — the webview must never navigate away.
+ *
+ * WORKSPACE PATHS: under a provided MarkdownWorkspaceContext, document
+ * links (office / image / markdown) become drillable chips and local
+ * images load their own bytes through the backend handle (useConnection
+ * — every Markdown consumer renders under ConnectionProvider). See the
+ * context's note below.
  *
  * MATH: remark-math turns `$…$` / `$$…$$` into math nodes and
  * rehype-katex renders them through KaTeX (colors inherit currentColor,
@@ -100,43 +110,33 @@ function MdTable({children}: {children?: ReactNode}) {
 }
 
 /**
- * The workspace directory OFFICE-DOCUMENT LINKS in assistant text
- * resolve against (AssistantBlock provides the session's directory;
- * every other Markdown consumer — gate cards, tool outputs, todo
- * documents, subagent reports — stays un-provided and keeps the plain
- * link behavior). A context rather than a prop so the module-scoped
- * component map (the streaming-performance invariant above) keeps its
- * stable identities — memoized blocks re-render on a context CHANGE
- * only, which is exactly a directory switch.
+ * The workspace directory LOCAL PATHS in markdown resolve against:
+ * document links (office / image / markdown) become the drillable chip
+ * and local images load their own bytes. AssistantBlock provides the
+ * session's directory, the workspace panel's markdown preview the
+ * previewed file's own directory; every other Markdown consumer — gate
+ * cards, tool outputs, todo documents, subagent reports — stays
+ * un-provided and keeps the plain link + as-given image behavior. A
+ * context rather than a prop so the module-scoped component map (the
+ * streaming-performance invariant above) keeps its stable identities —
+ * memoized blocks re-render on a context CHANGE only, which is exactly
+ * a directory switch.
  */
 export const MarkdownWorkspaceContext = createContext<string | null>(null);
 
-/** Decode a link's href defensively: markdown sources usually keep
- * non-ASCII verbatim, but a %-encoded path (spaces, brackets) must not
- * defeat the office-extension check or the drill path. */
-function decodeHref(href: string): string {
-    try {
-        return decodeURIComponent(href);
-    } catch {
-        return href; // a lone '%' survivor — take it verbatim
-    }
-}
-
-/** One markdown link. An OFFICE-document href (absolute, or relative to
- * the provided workspace) renders as the `.lum-file-mention` chip — the
- * @-file token's look — and clicking drills the workspace-activity
- * panel into the document's preview (requestStatsDocumentDrill; the
- * row's real byte count arrives with the panel's refresh). Everything
- * else stays the system-browser link. */
+/** One markdown link. A PREVIEWABLE-document href — office, image or
+ *  markdown, absolute or relative to the provided workspace
+ *  (attachmentPreview.ts's isPreviewableDocument, the same rule the
+ *  workspace panel's document rows click through) — renders as the
+ *  `.lum-file-mention` chip, the @-file token's look, and clicking
+ *  drills the workspace-activity panel into the document's preview
+ *  (requestStatsDocumentDrill; the row's real byte count arrives with
+ *  the panel's refresh). Everything else stays the system-browser
+ *  link. */
 function MdLink({href, children}: {href?: string; children?: ReactNode}) {
     const workspace = useContext(MarkdownWorkspaceContext);
-    const decoded = typeof href === "string" ? decodeHref(href) : "";
-    const absolute =
-        decoded.startsWith("/") ? decoded
-        : workspace && decoded !== "" && !/^[a-z][a-z0-9+.-]*:/i.test(decoded)
-            ? `${workspace.replace(/\/+$/, "")}/${decoded.replace(/^\.?\//, "")}`
-            : null;
-    if (absolute !== null && isOfficeDocument(absolute)) {
+    const absolute = typeof href === "string" ? absoluteWorkspacePath(href, workspace) : null;
+    if (absolute !== null && isPreviewableDocument(absolute)) {
         return (
             <button
                 type="button"
@@ -166,12 +166,75 @@ function MdLink({href, children}: {href?: string; children?: ReactNode}) {
     );
 }
 
+/**
+ * One markdown image. A LOCAL image — an absolute path, or one relative
+ * to the provided workspace — loads its own bytes through fs/read into
+ * a blob URL (revoked on swap/unmount, the AttachmentPreview lifecycle).
+ * Every other src renders as given: http(s) URLs, non-image extensions,
+ * and any relative path under a consumer that provides no workspace.
+ * A read that fails renders a quiet placeholder carrying the alt text —
+ * never the browser's broken-image glyph.
+ */
+function MdImg({src, alt}: {src?: string; alt?: string}) {
+    const t = useI18n();
+    const colors = useColors();
+    const {api} = useConnection();
+    const workspace = useContext(MarkdownWorkspaceContext);
+    const source = useMemo(() => resolveMarkdownImage(src, workspace), [src, workspace]);
+    // null = still loading (or not a read at all); "error" = the read
+    // failed; otherwise the blob URL.
+    const [loaded, setLoaded] = useState<{url: string} | "error" | null>(null);
+
+    useEffect(() => {
+        if (source.kind !== "read") return;
+        let cancelled = false;
+        let createdUrl: string | null = null;
+        setLoaded(null);
+        (async () => {
+            try {
+                const blob = api ? await api.readFileBlob(source.directory, source.name) : null;
+                if (blob == null) throw new Error("file not found");
+                const url = URL.createObjectURL(blob);
+                if (cancelled) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
+                createdUrl = url;
+                setLoaded({url});
+            } catch (e) {
+                warn(`Markdown image read failed (${source.directory}/${source.name}): ${e}`).catch(() => {});
+                if (!cancelled) setLoaded("error");
+            }
+        })();
+        return () => {
+            cancelled = true;
+            if (createdUrl) URL.revokeObjectURL(createdUrl);
+        };
+    }, [source, api]);
+
+    // Hooks first (the early returns below).
+    if (source.kind === "direct") return <img src={source.src} alt={alt}/>;
+    if (loaded === "error") {
+        return (
+            <span
+                className="inline-flex max-w-full items-center justify-center rounded-[var(--radius-sm)] px-2 py-1 text-2xs opacity-60"
+                style={{background: colors.activeOverlay}}
+            >
+                {alt || t["Image unavailable"]}
+            </span>
+        );
+    }
+    if (loaded === null) return null;
+    return <img src={loaded.url} alt={alt}/>;
+}
+
 // Module scope — stable component identities across renders (see the
 // PERFORMANCE note in the header comment). The plugin ARRAYS live here
 // for the same reason: one shared constant documents the module-scope
 // discipline.
 const mdComponents = {
     a: MdLink,
+    img: MdImg,
     table: MdTable,
     pre: MdPre,
 };

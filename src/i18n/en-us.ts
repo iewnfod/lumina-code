@@ -422,6 +422,9 @@ const enUs = {
     "No in-app preview — this document was not generated here": "No in-app preview — this document was not generated here",
     "Failed to load this image": "Failed to load this image",
     "This document was modified outside the app — preview may be outdated": "This document was modified outside the app — preview may be outdated",
+    "Image unavailable": "Image unavailable",
+    "Failed to load this document": "Failed to load this document",
+    "This file is too large to preview in the app": "This file is too large to preview in the app",
     // --- Server (self-hosted lumina-code-server) ---
     "Server": "Server",
     "Remote access": "Remote access",

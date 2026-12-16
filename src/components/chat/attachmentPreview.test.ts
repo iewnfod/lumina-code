@@ -1,14 +1,18 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
+    absoluteWorkspacePath,
     attachmentChips,
     capPreviewLines,
     dataUriText,
     divertedPreviewSource,
     inlineFilePreviewSource,
     isImagePath,
+    isMarkdownPath,
+    isPreviewableDocument,
     PREVIEW_MAX_LINES,
     previewKind,
+    resolveMarkdownImage,
     splitFilePath,
 } from "./attachmentPreview.ts";
 import type {UserMessageFile} from "../../backend/types.ts";
@@ -45,6 +49,64 @@ test("isImagePath: extension rule over bare paths (no mime)", () => {
     assert.equal(isImagePath("/w/report.docx"), false);
     assert.equal(isImagePath("/w/noext"), false);
     assert.equal(isImagePath("/w/.hidden"), false);
+});
+
+test("isMarkdownPath: .md / .markdown by extension, case-insensitive", () => {
+    assert.equal(isMarkdownPath("/w/笔记.md"), true);
+    assert.equal(isMarkdownPath("/w/sub dir/README.MARKDOWN"), true);
+    assert.equal(isMarkdownPath("/w/notes.txt"), false);
+    assert.equal(isMarkdownPath("/w/noext"), false);
+    // A dotfile has no extension.
+    assert.equal(isMarkdownPath("/w/.md"), false);
+});
+
+test("isPreviewableDocument: office ∪ image ∪ markdown", () => {
+    assert.equal(isPreviewableDocument("/w/a.docx"), true);
+    assert.equal(isPreviewableDocument("/w/a.pptx"), true);
+    assert.equal(isPreviewableDocument("/w/a.png"), true);
+    assert.equal(isPreviewableDocument("/w/a.md"), true);
+    assert.equal(isPreviewableDocument("/w/a.pdf"), false);
+    assert.equal(isPreviewableDocument("/w/notes.txt"), false);
+});
+
+test("absoluteWorkspacePath: absolute as-is, relative joined, URLs and empties null", () => {
+    assert.equal(absoluteWorkspacePath("/w/sub/a.md", "/w"), "/w/sub/a.md");
+    assert.equal(absoluteWorkspacePath("./a.md", "/w/"), "/w/a.md");
+    assert.equal(absoluteWorkspacePath("img/a.png", "/w"), "/w/img/a.png");
+    // %-encodings decode; non-ASCII stays verbatim.
+    assert.equal(absoluteWorkspacePath("a%20b.md", "/w"), "/w/a b.md");
+    assert.equal(absoluteWorkspacePath("%E7%AC%94%E8%AE%B0.md", "/w"), "/w/笔记.md");
+    // A lone '%' survivor is taken verbatim.
+    assert.equal(absoluteWorkspacePath("100%.md", "/w"), "/w/100%.md");
+    assert.equal(absoluteWorkspacePath("./a.md", null), null);
+    assert.equal(absoluteWorkspacePath("https://x.dev/a.md", "/w"), null);
+    assert.equal(absoluteWorkspacePath("mailto:a@b.c", "/w"), null);
+    assert.equal(absoluteWorkspacePath("", "/w"), null);
+    // Protocol-relative: a URL, not a path.
+    assert.equal(absoluteWorkspacePath("//cdn.x.dev/a.png", "/w"), null);
+});
+
+test("resolveMarkdownImage: local images read, URLs and non-images render directly", () => {
+    assert.deepEqual(resolveMarkdownImage("./截图.png", "/w/sub"), {
+        kind: "read",
+        directory: "/w/sub",
+        name: "截图.png",
+    });
+    assert.deepEqual(resolveMarkdownImage("img/a.JPG", "/w"), {kind: "read", directory: "/w/img", name: "a.JPG"});
+    // Absolute: needs no workspace.
+    assert.deepEqual(resolveMarkdownImage("/abs/pics/shot.png", null), {
+        kind: "read",
+        directory: "/abs/pics",
+        name: "shot.png",
+    });
+    // Remote and protocol-relative URLs render as given.
+    assert.deepEqual(resolveMarkdownImage("https://x.dev/a.png", "/w"), {kind: "direct", src: "https://x.dev/a.png"});
+    assert.deepEqual(resolveMarkdownImage("//cdn.x.dev/a.png", "/w"), {kind: "direct", src: "//cdn.x.dev/a.png"});
+    // No workspace: a relative src stays the browser's business.
+    assert.deepEqual(resolveMarkdownImage("./a.png", null), {kind: "direct", src: "./a.png"});
+    // Not an image extension, or no src at all.
+    assert.deepEqual(resolveMarkdownImage("./a.pdf", "/w"), {kind: "direct", src: "./a.pdf"});
+    assert.deepEqual(resolveMarkdownImage(undefined, "/w"), {kind: "direct", src: ""});
 });
 
 test("splitFilePath: file:// URIs and absolute paths → flat read target", () => {

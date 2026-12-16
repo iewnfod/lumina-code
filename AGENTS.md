@@ -3543,6 +3543,19 @@ src/
     │   │                  #   list the chip row and the preview resolve
     │   │                  #   against — keys can't drift), and
     │   │                  #   capPreviewLines (2000-line DOM guard).
+    │   │                  #   ALSO the PATH → in-app-preview rules the
+    │   │                  #   workspace panel and the Markdown renderer
+    │   │                  #   share: isMarkdownPath (.md/.markdown),
+    │   │                  #   isPreviewableDocument (office ∪ image ∪
+    │   │                  #   markdown — the ONE rule behind
+    │   │                  #   DocumentsSection's row clicks AND
+    │   │                  #   Markdown.tsx's MdLink chips),
+    │   │                  #   absoluteWorkspacePath (href/src → absolute
+    │   │                  #   path: relative values join the workspace,
+    │   │                  #   %-decoded; scheme/`//`/empty → null) and
+    │   │                  #   resolveMarkdownImage (a local image →
+    │   │                  #   fs/read's flat pair, else render as given
+    │   │                  #   — MdImg's planner).
     │   │                  #   node-testable.
     │   ├── AttachmentPreview.tsx # The expanded half of the attachment
     │   │                  #   chips: renders one source. Ready sources
@@ -3808,19 +3821,28 @@ src/
     │   │                  #   isolated; MarkdownLiveContext passes the
     │   │                  #   streaming flag without breaking chunk
     │   │                  #   memoization).
-    │   │                  #   OFFICE-DOCUMENT LINKS: MdLink (the `a`
-    │   │                  #   override, module-scoped for identity
-    │   │                  #   stability) reads MarkdownWorkspaceContext —
-    │   │                  #   provided ONLY by AssistantBlock with the
-    │   │                  #   session directory (a context so the
-    │   │                  #   memoized blocks keep stable identities;
-    │   │                  #   every other Markdown consumer — gate cards,
-    │   │                  #   tool outputs, todos, subagent reports —
-    │   │                  #   stays un-provided, plain links) — and an
-    │   │                  #   href resolving to a .docx/.pptx (absolute,
-    │   │                  #   or relative to that directory; %-decoding
-    │   │                  #   tolerated; scheme URLs excluded) renders as
-    │   │                  #   the @-file chip look (.lum-file-mention +
+    │   │                  #   WORKSPACE PATHS: MdLink (the `a` override)
+    │   │                  #   and MdImg (the `img` override) — both
+    │   │                  #   module-scoped for identity stability — read
+    │   │                  #   MarkdownWorkspaceContext, provided by
+    │   │                  #   AssistantBlock with the session directory
+    │   │                  #   and by the workspace panel's MARKDOWN
+    │   │                  #   preview (DocumentPreviewBody) with the
+    │   │                  #   previewed file's own directory (a context
+    │   │                  #   so the memoized blocks keep stable
+    │   │                  #   identities; every other Markdown consumer —
+    │   │                  #   gate cards, tool outputs, todos, subagent
+    │   │                  #   reports — stays un-provided: plain links,
+    │   │                  #   images as given). (1) DOCUMENT LINKS: an
+    │   │                  #   href resolving to a PREVIEWABLE document —
+    │   │                  #   .docx/.pptx, an image or a .md/.markdown
+    │   │                  #   (attachmentPreview.ts's
+    │   │                  #   isPreviewableDocument, the workspace
+    │   │                  #   panel's own row rule; absolute, or relative
+    │   │                  #   to the context directory via
+    │   │                  #   absoluteWorkspacePath — %-decoding
+    │   │                  #   tolerated, scheme URLs excluded) — renders
+    │   │                  #   as the @-file chip look (.lum-file-mention +
     │   │                  #   button.lum-md-doc in main.css) whose click
     │   │                  #   drills the workspace panel into the
     │   │                  #   document's preview
@@ -3828,7 +3850,23 @@ src/
     │   │                  #   unknown-fresh; the panel's refresh swaps in
     │   │                  #   the scanned row). The write_document tool
     │   │                  #   RESULT instructs the model to emit these
-    │   │                  #   [名.docx](./名.docx) links.
+    │   │                  #   [名.docx](./名.docx) links; a local .md
+    │   │                  #   link drills the same way (a daily reader
+    │   │                  #   has no editor for the file). (2) LOCAL
+    │   │                  #   IMAGES: a src resolving (via
+    │   │                  #   resolveMarkdownImage) to an image file —
+    │   │                  #   absolute, or relative to the context
+    │   │                  #   directory — loads its own bytes through
+    │   │                  #   api.readFileBlob into a blob URL (revoked
+    │   │                  #   on swap/unmount, the AttachmentPreview
+    │   │                  #   lifecycle); http(s) URLs and non-image
+    │   │                  #   paths render as given; a failed read shows
+    │   │                  #   a quiet alt-text placeholder instead of the
+    │   │                  #   browser's broken-image glyph. KNOWN BOUNDARY:
+    │   │                  #   react-markdown's defaultUrlTransform empties
+    │   │                  #   `file:`/`data:` srcs (and Windows drive
+    │   │                  #   letters) before the component sees them —
+    │   │                  #   those stay out of reach.
     │   ├── markdownBlocks.ts # Pure markdown chunker: cuts at blank-line
     │   │                  #   boundaries outside fenced code, conservatively
     │   │                  #   (loose lists / indented continuations / ref-defs
@@ -4138,14 +4176,16 @@ src/
     │   │                  #   workspaceDocuments.ts's data): the folder's
     │   │                  #   document inventory — icon + relative path +
     │   │                  #   新增/变更 chip + humanSize per row. A row
-    │   │                  #   CLICK on an OFFICE file or IMAGE DRILLS the
+    │   │                  #   CLICK on a PREVIEWABLE file — office,
+    │   │                  #   image or markdown (isPreviewableDocument,
+    │   │                  #   attachmentPreview.ts's shared rule — the
+    │   │                  #   same one Markdown's document links click
+    │   │                  #   through) — DRILLS the
     │   │                  #   panel into its preview (DocumentPreviewBody
     │   │                  #   — setView {kind:"document"}, the same
     │   │                  #   overview→detail model as the file/terminal/
     │   │                  #   subagent rows; requestStatsDocumentDrill is
-    │   │                  #   the transcript-side twin; images preview
-    │   │                  #   their own pixels, isImagePath —
-    │   │                  #   attachmentPreview.ts's extension rule);
+    │   │                  #   the transcript-side twin);
     │   │                  #   every other file
     │   │                  #   opens in the system's default application
     │   │                  #   (openPath — needs opener:allow-open-path,
@@ -4161,15 +4201,27 @@ src/
     │   │                  #   (activity.mode / documents —
     │   │                  #   WorkspaceStatsCard picks the scope).
     │   ├── DocumentPreviewBody.tsx # The DAILY side's document-preview
-    │   │                  #   DRILL BODY (the office-tools plugin's
+    │   │                  #   DRILL BODY: the office-tools plugin's
     │   │                  #   structure sidecar rendered back —
-    │   │                  #   opencode/docstruct.ts's contract) for
-    │   │                  #   office rows, and a PIXEL preview for image
+    │   │                  #   opencode/docstruct.ts's contract — for
+    │   │                  #   office rows; a PIXEL preview for image
     │   │                  #   rows (isImagePath — the file's own bytes
     │   │                  #   via readFileBlob → blob URL, no sidecar;
     │   │                  #   subfolder-safe read target via
     │   │                  #   splitFilePath, size-keyed reload when the
-    │   │                  #   AI rewrites the image): a docx
+    │   │                  #   AI rewrites the image); and a RENDERED
+    │   │                  #   preview for markdown rows (isMarkdownPath —
+    │   │                  #   the file's own text via readTextFile, no
+    │   │                  #   sidecar, drawn by the shared Markdown
+    │   │                  #   component with the FILE's own directory as
+    │   │                  #   MarkdownWorkspaceContext so relative
+    │   │                  #   links/images inside it resolve; capped at
+    │   │                  #   512 KiB — checked on the row's bytes
+    │   │                  #   before the read and on the text's length
+    │   │                  #   after it, a link drill's size-0 row —
+    │   │                  #   past it a notice + the system-app button;
+    │   │                  #   select-text on the reader — the panel root
+    │   │                  #   is select-none). Office detail: a docx
     │   │                  #   renders as a THEME-COLORED document flow
     │   │                  #   (headings/paragraphs/lists/tables/embedded
     │   │                  #   images — a CONTENT preview: docx pagination

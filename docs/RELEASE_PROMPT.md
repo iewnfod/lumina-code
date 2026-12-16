@@ -60,9 +60,7 @@
 
 - 下载链接指向 `https://github.com/iewnfod/lumina-code/releases/download/v<ver>/<asset>`。
 - 资产名按上一个 release 的实际命名推出：`.deb`/`.AppImage`/`.apk`/`.hap` 用下划线（`Lumina.Code_<ver>_…`），`.rpm` 用连字符（`Lumina.Code-<ver>-1.…`），CEF 变体前缀 `Lumina.Code.CEF`。
-- 表格后固定两条注脚（blockquote）：
-
-  > The mobile versions require self deployed server to connect to your desktop.
+- 表格后固定一条注脚（blockquote）：
 
   > HarmonyOS version needs to sign manually before install.
 
@@ -106,8 +104,6 @@ v0.8.0 的实际输出（链接为该版本真实资产）：
 | **macOS** | [Apple Silicon .dmg](…) · [Intel .dmg](…) |
 | **Android** (arm64) | [.apk](…) |
 | **HarmonyOS** (arm64) | [.hap](…) |
-
-> The mobile versions require self deployed server to connect to your desktop.
 
 > HarmonyOS version needs to sign manually before install.
 

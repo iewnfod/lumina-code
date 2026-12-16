@@ -12,35 +12,55 @@ import {
     type DocstructBlock,
 } from "../../opencode/docstruct.ts";
 import type {DocRow} from "../../opencode/workspaceDocuments.ts";
-import {isImagePath, splitFilePath} from "../chat/attachmentPreview.ts";
+import {isImagePath, isMarkdownPath, splitFilePath} from "../chat/attachmentPreview.ts";
+import Markdown, {MarkdownWorkspaceContext} from "../chat/Markdown.tsx";
 import {BodyBox} from "./statsChrome.tsx";
 
 /**
- * The DAILY side's document-preview DRILL BODY: clicking an OFFICE or
- * IMAGE row in DocumentsSection aims the workspace-activity panel here
- * — the same drill model as FileDiffBody / TerminalBody / SubagentBody
+ * The DAILY side's document-preview DRILL BODY: clicking a PREVIEWABLE
+ * row (office, image, markdown) in DocumentsSection — or a document
+ * link in assistant text — aims the workspace-activity panel here, the
+ * same drill model as FileDiffBody / TerminalBody / SubagentBody
  * (overview → detail, back button in the panel header).
  *
- * Rendering is the SIDECAR's structure, not the file's layout: a docx
- * renders as a theme-colored document flow (headings/paragraphs/lists/
- * tables/embedded images — a CONTENT preview: docx pagination is
- * computed by Word's layout engine at render time, so no pages, paper
- * chrome or fixed page width are simulated), a pptx as one 16:9 card
- * per slide (a slide IS a fixed canvas — the white card is accurate).
- * Fidelity is "what the document says", not "how Word paginates it" —
- * the panel header's system-app buttons (beside the collapse button)
- * cover the real look. Documents without a sidecar (user's own,
- * foreign) say so and offer the system app instead; a size mismatch
- * (edited in Word since generation) shows a staleness banner but still
- * renders.
+ * OFFICE documents render the SIDECAR's structure, not the file's
+ * layout: a docx renders as a theme-colored document flow
+ * (headings/paragraphs/lists/tables/embedded images — a CONTENT
+ * preview: docx pagination is computed by Word's layout engine at
+ * render time, so no pages, paper chrome or fixed page width are
+ * simulated), a pptx as one 16:9 card per slide (a slide IS a fixed
+ * canvas — the white card is accurate). Fidelity is "what the document
+ * says", not "how Word paginates it" — the panel header's system-app
+ * buttons (beside the collapse button) cover the real look. Documents
+ * without a sidecar (user's own, foreign) say so and offer the system
+ * app instead; a size mismatch (edited in Word since generation) shows
+ * a staleness banner but still renders.
  *
  * IMAGE rows skip the sidecar entirely — the pixels ARE the preview:
  * the file's own bytes load through readFileBlob into a blob URL (the
  * AttachmentPreview lifecycle — revoked on swap/unmount) and render at
- * the panel's width, scrolling when tall. The row's path may sit in a
- * SUBFOLDER of the workspace, so the read target splits from the full
- * path (splitFilePath), never assuming the workspace root.
+ * the panel's width, scrolling when tall.
+ *
+ * MARKDOWN rows need no sidecar either — the file's own TEXT is the
+ * content: read through fs/read and rendered by the shared Markdown
+ * component, with the file's own directory as the workspace context so
+ * relative paths INSIDE the document resolve (a linked .docx drills on,
+ * a relative image loads its pixels). A daily-mode reader does not know
+ * what a `.md` file is and has no editor for it — the preview is the
+ * only way the document is readable at all.
+ *
+ * The row's path may sit in a SUBFOLDER of the workspace, so every
+ * read target splits from the full path (splitFilePath), never
+ * assuming the workspace root.
  */
+
+/** Markdown preview size ceiling. Past it the file is not rendered —
+ *  the notice offers the system app instead. Two checks share it: on
+ *  the row's byte count BEFORE the read (a scanned row always carries
+ *  it), and on the text's length AFTER the read (a document LINK drills
+ *  with a size-0 row; UTF-16 units, so a CJK document counts fewer than
+ *  its bytes — a runaway guard, not an exact byte match). */
+const MARKDOWN_PREVIEW_MAX_BYTES = 512 * 1024;
 
 /** Resolve one sidecar image path (absolute or workspace-relative) into
  * fs/read's directory + name pair; null when it cannot be split. */
@@ -67,7 +87,10 @@ type LoadState =
     | {phase: "no-sidecar"}
     | {phase: "ready"; doc: Docstruct}
     | {phase: "image"; url: string}
-    | {phase: "image-failed"};
+    | {phase: "image-failed"}
+    | {phase: "markdown"; text: string}
+    | {phase: "markdown-failed"}
+    | {phase: "too-large"};
 
 const DocumentPreviewBody = memo(function DocumentPreviewBody({
     row,
@@ -84,20 +107,30 @@ const DocumentPreviewBody = memo(function DocumentPreviewBody({
     const {api} = useConnection();
     const [state, setState] = useState<LoadState>({phase: "loading"});
     const fileName = row.path.split("/").pop() ?? row.path;
-    // An image row previews its own pixels; everything else loads the
-    // office-tools sidecar.
+    // An image row previews its own pixels, a markdown row its rendered
+    // text; everything else loads the office-tools sidecar.
     const isImage = isImagePath(row.path);
+    const isMarkdown = isMarkdownPath(row.path);
+    // The markdown preview's workspace context: the FILE's own directory,
+    // so relative links and images inside the document resolve against
+    // where it lives (a subfolder file, not the workspace root).
+    const fileDirectory = splitFilePath(row.path)?.directory ?? directory;
+    // The state for a row that cannot be loaded at all (no backend
+    // handle / no workspace): each kind degrades to its own notice.
+    const unloadedState: LoadState =
+        isImage ? {phase: "image-failed"} : isMarkdown ? {phase: "markdown-failed"} : {phase: "no-sidecar"};
 
     // (Re)load the preview for the row being shown: an image reads its
-    // own bytes (no sidecar — the pixels ARE the preview), everything
-    // else loads the office-tools structure sidecar.
+    // own bytes (no sidecar — the pixels ARE the preview), a markdown
+    // file its own text (no sidecar either), everything else loads the
+    // office-tools structure sidecar.
     useEffect(() => {
         let cancelled = false;
         let createdUrl: string | null = null;
         setState({phase: "loading"});
         (async () => {
             if (!api || !directory) {
-                if (!cancelled) setState(isImage ? {phase: "image-failed"} : {phase: "no-sidecar"});
+                if (!cancelled) setState(unloadedState);
                 return;
             }
             if (isImage) {
@@ -124,6 +157,35 @@ const DocumentPreviewBody = memo(function DocumentPreviewBody({
                 }
                 return;
             }
+            if (isMarkdown) {
+                // The scanned row's byte count decides BEFORE the read.
+                if (row.size > MARKDOWN_PREVIEW_MAX_BYTES) {
+                    if (!cancelled) setState({phase: "too-large"});
+                    return;
+                }
+                // The file's own directory + name: the row's path is
+                // absolute and may sit in a SUBFOLDER of the workspace.
+                const target = splitFilePath(row.path);
+                if (!target) {
+                    if (!cancelled) setState({phase: "markdown-failed"});
+                    return;
+                }
+                try {
+                    const text = await api.readTextFile(target.directory, target.name);
+                    if (text == null) throw new Error("file not found");
+                    // The text's own length decides AFTER the read (a
+                    // size-0 row — what a document LINK drills with).
+                    if (!cancelled) {
+                        setState(text.length > MARKDOWN_PREVIEW_MAX_BYTES
+                            ? {phase: "too-large"}
+                            : {phase: "markdown", text});
+                    }
+                } catch (e) {
+                    warn(`Markdown preview read failed for ${row.path}: ${e}`).catch(() => {});
+                    if (!cancelled) setState({phase: "markdown-failed"});
+                }
+                return;
+            }
             try {
                 // The sidecar's location derives through the shared join
                 // (docstructSidecarPath) — one definition with the plugin's
@@ -145,7 +207,8 @@ const DocumentPreviewBody = memo(function DocumentPreviewBody({
             cancelled = true;
             if (createdUrl) URL.revokeObjectURL(createdUrl);
         };
-    }, [api, directory, fileName, isImage, row.path, row.size]);
+        // (unloadedState derives from isImage/isMarkdown — both listed.)
+    }, [api, directory, fileName, isImage, isMarkdown, row.path, row.size]);
 
     const doc = state.phase === "ready" ? state.doc : null;
 
@@ -218,12 +281,17 @@ const DocumentPreviewBody = memo(function DocumentPreviewBody({
                             <span className="lum-loading"><span/><span/><span/></span>
                         </div>
                     )}
-                    {(state.phase === "no-sidecar" || state.phase === "image-failed") && (
+                    {(state.phase === "no-sidecar" || state.phase === "image-failed" ||
+                        state.phase === "markdown-failed" || state.phase === "too-large") && (
                         <div className="flex flex-col items-center gap-3 py-8 px-4 text-center">
                             <p className="text-xs opacity-50 select-none">
                                 {state.phase === "image-failed"
                                     ? t["Failed to load this image"]
-                                    : t["No in-app preview — this document was not generated here"]}
+                                    : state.phase === "markdown-failed"
+                                        ? t["Failed to load this document"]
+                                        : state.phase === "too-large"
+                                            ? t["This file is too large to preview in the app"]
+                                            : t["No in-app preview — this document was not generated here"]}
                             </p>
                             <button
                                 type="button"
@@ -244,6 +312,19 @@ const DocumentPreviewBody = memo(function DocumentPreviewBody({
                                 alt={fileName}
                                 className="max-w-full rounded-[var(--radius-xs)]"
                             />
+                        </div>
+                    )}
+                    {state.phase === "markdown" && (
+                        // The shared Markdown reading surface. The file's
+                        // own directory rides the workspace context, so a
+                        // document link inside drills on and a relative
+                        // image loads. select-text: the panel root is
+                        // select-none (UI chrome), a document's text is
+                        // meant to be copyable.
+                        <div className="select-text">
+                            <MarkdownWorkspaceContext.Provider value={fileDirectory}>
+                                <Markdown>{state.text}</Markdown>
+                            </MarkdownWorkspaceContext.Provider>
                         </div>
                     )}
                     {doc && (
