@@ -96,6 +96,13 @@ jobs:
       - name: Fetch frpc sidecar (host target)
         run: node scripts/fetch-frp.mjs
 
+      # Same prerequisite for the obscura resource — the headless browser
+      # behind the web_screenshot tool (src/plugins/luminaTools.js runs it
+      # as `obscura mcp`). Verified against the digests pinned IN the
+      # script (not the release's checksums file).
+      - name: Fetch obscura sidecar (host target)
+        run: node scripts/fetch-obscura.mjs
+
       # `tauri::generate_context!()` (expanded during cargo check) embeds the
       # `frontendDist` directory (`../dist` from Cargo.toml's location) at
       # compile time and fails if it is missing. It only needs the directory
@@ -169,6 +176,11 @@ jobs:
         env:
           LUMINA_BINARIES_DIR: cef/src-tauri/binaries
         run: node scripts/fetch-frp.mjs
+
+      - name: Fetch obscura sidecar (host target, CEF shell)
+        env:
+          LUMINA_BINARIES_DIR: cef/src-tauri/binaries
+        run: node scripts/fetch-obscura.mjs
 
       # The CEF shell's conf points frontendDist at ../../dist — the same
       # repo-root placeholder satisfies its generate_context!.

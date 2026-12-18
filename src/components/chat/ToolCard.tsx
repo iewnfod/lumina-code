@@ -4,7 +4,7 @@ import {
     CircleStop,
     Hourglass,
 } from "lucide-react";
-import type {AssistantToolPart} from "../../backend/types.ts";
+import type {AssistantToolPart, ToolContentPiece} from "../../backend/types.ts";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n, type TranslationKey} from "../../hooks/i18n.tsx";
 import {useFollowBottom} from "../../hooks/useFollowBottom.ts";
@@ -353,6 +353,14 @@ const ToolCard = memo(function ToolCard({
         .join("\n")
         .trimEnd();
 
+    // Pictures the tool attached (web_screenshot): the bytes ride the part
+    // as a data URI, so they render straight from the transcript — no read,
+    // no preview round trip.
+    const pictures = (part.state.content ?? []).filter(
+        (c): c is ToolContentPiece & {uri: string} =>
+            c.type === "file" && typeof c.uri === "string" && c.uri.startsWith("data:image/"),
+    );
+
     // The git-diff-style view of the change, when the tool's stored
     // input describes one (edit / apply_patch / write). Expanded, it
     // REPLACES the raw output — "Edited src/foo.ts" noise nobody reads.
@@ -396,6 +404,19 @@ const ToolCard = memo(function ToolCard({
             expanded={expanded}
             onToggle={toggle}
         >
+            {pictures.length > 0 && (
+                <div className="flex flex-col gap-2 mb-1">
+                    {pictures.map((picture, index) => (
+                        <img
+                            key={index}
+                            src={picture.uri}
+                            alt={title}
+                            className="block max-w-full max-h-80 rounded-[var(--radius-sm)] object-contain"
+                            style={{border: `1px solid ${colors.glassBorder}`}}
+                        />
+                    ))}
+                </div>
+            )}
             {status === "error" ? failure : patchFiles != null && patchFiles.length > 0 ? (
                 patchFiles.map((f, i) => {
                     const statusKey: TranslationKey =

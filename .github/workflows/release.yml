@@ -131,6 +131,16 @@ jobs:
           LUMINA_BINARIES_DIR: ${{ matrix.shell == 'cef' && 'cef/src-tauri/binaries' || '' }}
         run: pnpm fetch:frp ${{ matrix.target }}
 
+      # The obscura resource sidecar (the headless browser behind the
+      # web_screenshot tool), same per-target pattern and same
+      # LUMINA_BINARIES_DIR redirect for the CEF leg. A Rust binary with
+      # 4K-aligned segments — unlike the Go sidecars it needs no patchelf
+      # special-casing below.
+      - name: Fetch obscura sidecar (${{ matrix.target }})
+        env:
+          LUMINA_BINARIES_DIR: ${{ matrix.shell == 'cef' && 'cef/src-tauri/binaries' || '' }}
+        run: pnpm fetch:obscura ${{ matrix.target }}
+
       # aarch64-unknown-linux-gnu only: the Go sidecar's ELF (64K-aligned
       # PT_LOADs, Go's aarch64 layout) cannot survive ANY patchelf rewrite —
       # linuxdeploy's bundled patchelf corrupts it during --set-rpath, and

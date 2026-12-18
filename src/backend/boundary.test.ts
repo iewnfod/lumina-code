@@ -66,7 +66,9 @@ const HOST_SPECIFIC: Record<string, string> = {
     "components/settings/ProviderNavRail.tsx": "types its rows with the integrations catalog",
     "components/settings/SystemPromptSection.tsx": "saves the system prompt into the lumina-tools plugin options",
     "components/settings/ToolModelPane.tsx": "saves the vision / judge model into the plugin options",
+    "components/settings/WebScreenshotPane.tsx": "saves the web screenshot switch into the plugin options",
     "components/settings/WebSearchPane.tsx": "reads the search-provider registry, saves the web-search setting into the config document",
+    "components/settings/useToolsOptionSave.ts": "the Tools panes' shared save path through the plugin installer (the OpenCode backend handle)",
     // --- hooks
     "hooks/useIntegrationOAuth.ts": "browser OAuth for providers",
     "hooks/usePermissionJudge.ts": "reads the judge model from the OpenCode config document",

@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "binaries/opencode.exe": "opencode.exe",
-      "binaries/frpc.exe": "frpc.exe"
+      "binaries/frpc.exe": "frpc.exe",
+      "binaries/obscura.exe": "obscura.exe"
     }
   }
 }

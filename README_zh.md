@@ -53,6 +53,7 @@ dnf install lumina-code
 ### 输入框
 * `@` 文件提及与 `/` 命令（包括你自己定义的 OpenCode 命令），带自动补全
 * 纯文本模型也能处理图片附件 —— 图片会经由你配置的视觉模型代为识别
+* 让 AI 看到网页渲染后的样子：内置的 `web_screenshot` 工具通过随应用打包的 Obscura 无头浏览器，截取公网站点或你本机的开发服务器页面
 * 覆盖全部已配置提供商及变体的模型选择器、思考深度调节、构建/规划模式切换
 * 运行中输入的提示词会排队到服务器端 —— 可拖拽重排、编辑或移除，也可停止当前运行立即发送；队列跨重启留存，并在你的各设备间同步
 
@@ -83,7 +84,7 @@ dnf install lumina-code
 
 Lumina Code 将指定版本的 OpenCode 服务器二进制（当前为 v2.0.11）作为 sidecar 打包，并负责其生命周期 —— 启动、鉴权、事件流与关闭。这与 OpenCode 官方桌面应用的形态一致：`~/.config/opencode` 与 `~/.local/share/opencode` 下的配置、凭证和会话与你自用的 opencode 完全共享，只有二进制版本受应用控制。内置服务器的自动更新已禁用 —— 升级通过重新钉扎版本并发布应用更新完成。
 
-应用还会在全局 `opencode.json` 中安装一个轻量的 `lumina-tools` 插件 —— 它提供常驻的规划模式工具与可配置的识图工具。
+应用还会在全局 `opencode.json` 中安装一个轻量的 `lumina-tools` 插件 —— 它提供常驻的规划模式工具、可配置的识图工具，以及网页截图工具（随应用打包的 Obscura 无头浏览器）。
 
 ## 开发
 
@@ -106,7 +107,7 @@ pnpm tauri dev
 | 后端检查 | `cargo check --manifest-path src-tauri/Cargo.toml` |
 | 重新生成文件类型图标 | `pnpm gen:icons` |
 
-* `pnpm fetch:opencode` 是 `tauri dev` / `tauri build` 的**前置条件** —— 连 `cargo check` 也需要：服务器以 Tauri 资源形式打包（`src-tauri/binaries/opencode`），文件缺失时构建脚本直接失败。`pnpm fetch:frp` 以同样机制打包内置的 `frpc`（远程访问），本地打包前同样需要。
+* `pnpm fetch:opencode` 是 `tauri dev` / `tauri build` 的**前置条件** —— 连 `cargo check` 也需要：服务器以 Tauri 资源形式打包（`src-tauri/binaries/opencode`），文件缺失时构建脚本直接失败。`pnpm fetch:frp` 以同样机制打包内置的 `frpc`（远程访问），`pnpm fetch:obscura` 打包内置的 Obscura 无头浏览器（网页截图工具），本地打包前同样都需要。
 * CEF 壳是 `cef/` 下的第二个应用 crate，将同一前端跑在 Tauri v3 alpha + 内置 Chromium 上 —— 面向 WebKitGTK 表现异常的 Linux 环境。需要 `~/.local/share/cef/` 下的共享 CEF 发行版。
 * 移动端复用仓库前端作为第二个 Vite 入口（`mobile/`）；Android 构建需要 SDK/NDK —— 详见 [mobile/README.md](./mobile/README.md)。
 * 让开发环境指向其他服务器二进制：`OPENCODE_BIN=/path/to/opencode pnpm tauri dev`。
@@ -115,11 +116,12 @@ pnpm tauri dev
 
 ### 自行构建各个版本
 
-两个桌面壳的前置条件相同 —— Rust 工具链、`pnpm install`，以及两个内置 sidecar（它们以 Tauri 构建资源形式打包，缺了连 `cargo check` 都过不去）：
+两个桌面壳的前置条件相同 —— Rust 工具链、`pnpm install`，以及三个内置 sidecar（它们以 Tauri 构建资源形式打包，缺了连 `cargo check` 都过不去）：
 
 ```sh
 pnpm fetch:opencode   # 钉扎版本的 OpenCode 服务器（约 200 MB）
 pnpm fetch:frp        # 远程访问用的 frpc（约 13 MB）
+pnpm fetch:obscura    # 网页截图用的 Obscura 无头浏览器（约 70 MB）
 ```
 
 **桌面端 —— 默认 WebKit 壳**（Linux / Windows / macOS）：
@@ -134,6 +136,7 @@ pnpm tauri build  # 发布打包（.deb/.rpm/AppImage、.exe、.dmg —— 取�
 ```sh
 pnpm fetch:opencode:cef
 pnpm fetch:frp:cef
+pnpm fetch:obscura:cef
 pnpm dev:cef      # 开发运行
 pnpm build:cef    # 发布打包
 ```

@@ -409,6 +409,17 @@ const zhCn: Partial<Record<TranslationKey, string>> = {
     "Stored in the global OpenCode config; a project config's own setting takes precedence":
         "保存在 OpenCode 全局配置中；项目配置中的同名设置优先",
     "Unrecognized value — treated as not set": "无法识别的值，按未设置处理",
+    // --- Web screenshot（内置 Obscura 无头浏览器；模型设置 → 工具） ---
+    "Web screenshot": "网页截图",
+    "Lets the AI load web pages in a bundled headless browser and look at a screenshot":
+        "让 AI 用内置的无头浏览器加载网页，并查看页面截图",
+    "Headless browser engine not found": "未找到无头浏览器引擎",
+    "Reinstall Lumina Code, or run pnpm fetch:obscura in a development build":
+        "请重新安装 Lumina Code；开发环境请运行 pnpm fetch:obscura",
+    "Public sites and this machine's localhost only; other private addresses are refused":
+        "仅支持公网站点和本机 localhost，其它内网地址会被拒绝",
+    "Turning this off also restores the server's built-in browser tools, which cannot connect to a browser in Lumina Code":
+        "关闭后服务器内置的 browser 工具集会恢复，但它在 Lumina Code 中无法连接浏览器",
     // --- Office tools（office-tools 插件 + 文档预览） ---
     "Write document": "生成文档",
     "Read document": "读取文档",

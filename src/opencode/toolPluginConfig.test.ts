@@ -1,7 +1,11 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
+    BUILTIN_BROWSER_DENY_RULE,
+    browserEnabledOf,
+    builtinBrowserRuleCurrent,
     freshConfigWithToolsPlugin,
+    withBrowserEnabled,
     judgeLevelOf,
     JUDGE_LEVELS,
     LUMINA_DAILY_AGENT_ID,
@@ -405,4 +409,93 @@ test("luminaJudgeAgentCurrent compares against the CONFIGURED level's definition
     assert.equal(luminaJudgeAgentCurrent(aggressiveText, STANDARD_OPTIONS), false);
     // An unconfigured judge never counts as stale (nothing to compare for).
     assert.equal(luminaJudgeAgentCurrent("{}", {}), false);
+});
+
+test("built-in browser tool set: on by default, the deny rule is written once and last", () => {
+    const raw = JSON.stringify({
+        permissions: [
+            {action: "edit", resource: "*", effect: "allow"},
+            {action: "browser", resource: "web/*", effect: "deny"},
+        ],
+    });
+    const out = mergeLuminaToolsPlugin(raw, PATH, {}, CFG)!;
+    const root = JSON.parse(out);
+    // The user's own rules keep their order (a narrower browser rule is
+    // theirs); ours is appended last.
+    assert.deepEqual(root.permissions, [
+        {action: "edit", resource: "*", effect: "allow"},
+        {action: "browser", resource: "web/*", effect: "deny"},
+        BUILTIN_BROWSER_DENY_RULE,
+    ]);
+    // Re-merge never duplicates it, even when a stale copy sat earlier.
+    const duped = JSON.stringify({permissions: [BUILTIN_BROWSER_DENY_RULE, {action: "bash", resource: "*", effect: "allow"}]});
+    const again = JSON.parse(mergeLuminaToolsPlugin(duped, PATH, {}, CFG)!);
+    assert.deepEqual(again.permissions, [{action: "bash", resource: "*", effect: "allow"}, BUILTIN_BROWSER_DENY_RULE]);
+    const fresh = JSON.parse(freshConfigWithToolsPlugin(PATH, {}, CFG));
+    assert.deepEqual(fresh.permissions, [BUILTIN_BROWSER_DENY_RULE]);
+});
+
+test("built-in browser tool set: switching it off removes only our rule", () => {
+    const off = {browser: {enabled: false}};
+    const on = mergeLuminaToolsPlugin("{}", PATH, {}, CFG)!;
+    const out = mergeLuminaToolsPlugin(on, PATH, off, CFG)!;
+    const root = JSON.parse(out);
+    // No `permissions: []` litter when nothing else is there …
+    assert.equal("permissions" in root, false);
+    // … while the rest of the write still happened.
+    assert.deepEqual(root.plugins[0].options, off);
+    assert.ok(root.agents[LUMINA_DAILY_AGENT_ID]);
+    // A foreign browser rule survives the off-switch untouched.
+    const foreign = JSON.stringify({
+        permissions: [{action: "browser", resource: "x", effect: "deny"}, BUILTIN_BROWSER_DENY_RULE],
+    });
+    const kept = JSON.parse(mergeLuminaToolsPlugin(foreign, PATH, off, CFG)!);
+    assert.deepEqual(kept.permissions, [{action: "browser", resource: "x", effect: "deny"}]);
+});
+
+test("built-in browser tool set: a non-array permissions section is left alone", () => {
+    const raw = JSON.stringify({permissions: {deny: ["bash"]}});
+    const out = mergeLuminaToolsPlugin(raw, PATH, {}, CFG);
+    // The rule is skipped, the rest of the write proceeds.
+    assert.notEqual(out, null);
+    const root = JSON.parse(out!);
+    assert.deepEqual(root.permissions, {deny: ["bash"]});
+    assert.equal(root.plugins.length, 1);
+});
+
+test("builtinBrowserRuleCurrent: the rule's presence must match the option", () => {
+    const on = mergeLuminaToolsPlugin("{}", PATH, {}, CFG)!;
+    const off = mergeLuminaToolsPlugin("{}", PATH, {browser: {enabled: false}}, CFG)!;
+    assert.equal(builtinBrowserRuleCurrent(on, {}), true);
+    assert.equal(builtinBrowserRuleCurrent(off, {browser: {enabled: false}}), true);
+    // A hand edit (or an older build) dropped the rule → stale.
+    assert.equal(builtinBrowserRuleCurrent("{}", {}), false);
+    // The option changed but the rule did not follow yet → stale.
+    assert.equal(builtinBrowserRuleCurrent(on, {browser: {enabled: false}}), false);
+    assert.equal(builtinBrowserRuleCurrent(off, {}), false);
+    // A section we cannot write into never counts as stale; unreadable text does.
+    assert.equal(builtinBrowserRuleCurrent('{"permissions": {"deny": []}}', {}), true);
+    assert.equal(builtinBrowserRuleCurrent("not json", {}), false);
+});
+
+test("browserEnabledOf: absent reads as on; the option round-trips", () => {
+    assert.equal(browserEnabledOf({}), true);
+    assert.equal(browserEnabledOf({browser: {}}), true);
+    assert.equal(browserEnabledOf({browser: {enabled: true}}), true);
+    assert.equal(browserEnabledOf({browser: {enabled: false}}), false);
+    const out = mergeLuminaToolsPlugin("{}", PATH, {browser: {enabled: false}}, CFG)!;
+    assert.deepEqual(readLuminaToolsOptions(out, PATH), {browser: {enabled: false}});
+});
+
+test("withBrowserEnabled: on is stored as absence, off materializes; siblings survive", () => {
+    const base = {vision: {model: "a/b"}, browser: {enabled: false}};
+    // ON removes the field — the default never lands in the document.
+    assert.deepEqual(withBrowserEnabled(base, true), {vision: {model: "a/b"}});
+    // OFF writes exactly the opt-out.
+    assert.deepEqual(withBrowserEnabled({vision: {model: "a/b"}}, false), {
+        vision: {model: "a/b"},
+        browser: {enabled: false},
+    });
+    // A copy: the input is never mutated.
+    assert.deepEqual(base, {vision: {model: "a/b"}, browser: {enabled: false}});
 });

@@ -50,6 +50,28 @@ export interface LuminaToolsOptions {
     /** `model` absent/empty = off. `level` absent = standard. */
     permissionJudge?: {model?: string; level?: JudgeLevel};
     systemPrompt?: string;
+    /** The `web_screenshot` tool (the bundled Obscura headless browser) and,
+     *  with it, the removal of the server's built-in `browser` tool set —
+     *  see BUILTIN_BROWSER_DENY_RULE. The whole namespace absent, or
+     *  `enabled` absent, reads as ON (the tool ships on; defaults persist
+     *  as absence, the appMode precedent). */
+    browser?: {enabled?: boolean};
+}
+
+/** Whether the web screenshot tool is switched on — absent means on (the
+ *  plugin reads the same rule off its options; keep both in step). */
+export function browserEnabledOf(options: Pick<LuminaToolsOptions, "browser">): boolean {
+    return options.browser?.enabled !== false;
+}
+
+/** Set the web screenshot switch on a copy of `options`. ON is stored as an
+ *  ABSENT `browser` field (absence = on, the defaults-persist-as-absence
+ *  rule); only OFF materializes. Pure. */
+export function withBrowserEnabled(options: LuminaToolsOptions, enabled: boolean): LuminaToolsOptions {
+    const next: LuminaToolsOptions = {...options};
+    if (enabled) delete next.browser;
+    else next.browser = {enabled: false};
+    return next;
 }
 
 /** The configured judge level, normalized: an absent or unrecognized
@@ -123,6 +145,7 @@ export function mergeLuminaToolsPlugin(
     const agentsError = mergeLuminaAgents(root, options);
     if (agentsError) return null;
     mergeToolOutput(root);
+    mergeBuiltinBrowserRule(root, options);
     const commandsError = mergeManagedCommands(root, configFile);
     if (commandsError) return null;
     return JSON.stringify(root, null, 2);
@@ -140,6 +163,7 @@ export function freshConfigWithToolsPlugin(
     };
     mergeLuminaAgents(root, options);
     mergeToolOutput(root);
+    mergeBuiltinBrowserRule(root, options);
     mergeManagedCommands(root, configFile);
     return JSON.stringify(root, null, 2);
 }
@@ -156,6 +180,69 @@ function mergeToolOutput(root: Record<string, unknown>): void {
     if (existing !== undefined && existing !== null &&
         typeof existing === "object" && !Array.isArray(existing)) return;
     root["tool_output"] = {max_lines: 2000, max_bytes: 65_536};
+}
+
+// ---------------------------------------------------------------------------
+// The built-in browser tool set
+// ---------------------------------------------------------------------------
+
+/** The rule that removes the SERVER's built-in `browser` tool set from the
+ * model's tool list — OpenCode documents a `browser` deny rule with
+ * resource `*` as the way to drop the whole catalog (the same
+ * last-matching-deny mechanism that hides `bash` from lumina-daily, see
+ * mergeLuminaAgents). Those ~44 tools only work with a browser attached by
+ * the official OpenCode desktop app; in Lumina Code every call fails with
+ * `[browser.disconnected]`, so the model is steered to the `web_screenshot`
+ * tool instead (the plugin's BROWSER_GUIDE). Lives in the GLOBAL document:
+ * the rule follows the machine, and a project config that deliberately
+ * allows `browser` again still wins (later rules match last). */
+export const BUILTIN_BROWSER_DENY_RULE = {action: "browser", resource: "*", effect: "deny"} as const;
+
+/** Whether a `permissions` entry is exactly our rule — the only one this
+ * module ever moves. A user's own `browser` rule (a narrower resource, a
+ * different effect, extra fields) is foreign config and stays. */
+function isOurBrowserDenyRule(rule: unknown): boolean {
+    if (rule === null || typeof rule !== "object" || Array.isArray(rule)) return false;
+    const r = rule as Record<string, unknown>;
+    return (
+        r["action"] === "browser" &&
+        r["resource"] === "*" &&
+        r["effect"] === "deny" &&
+        Object.keys(r).length === 3
+    );
+}
+
+/** Bring the global `permissions` array in line with the browser option:
+ * ON keeps our deny rule present exactly once, LAST (it must be the last
+ * `browser` match of the global document); OFF removes it. Everything else
+ * in the array is preserved in order, and an array left empty by the removal
+ * disappears — `permissions: []` means no rules, so the document carries no
+ * trace of a feature that is off. A `permissions` section that exists but is
+ * not an array (a malformed or V1-object config) is left untouched — the
+ * rule is skipped, the rest of the write proceeds. */
+function mergeBuiltinBrowserRule(root: Record<string, unknown>, options: Pick<LuminaToolsOptions, "browser">): void {
+    const section = root["permissions"];
+    if (section !== undefined && section !== null && !Array.isArray(section)) return;
+    const kept = (section ?? []).filter((rule) => !isOurBrowserDenyRule(rule));
+    if (browserEnabledOf(options)) kept.push({...BUILTIN_BROWSER_DENY_RULE});
+    if (kept.length === 0) delete root["permissions"];
+    else root["permissions"] = kept;
+}
+
+/** Whether our deny rule's presence is exactly what the options call for —
+ * the installer's upgrade-path trigger (the managedCommandsCurrent
+ * pattern): an options-unchanged upgrade from a build without the rule, or
+ * a hand edit that dropped it, rewrites the file once. A non-array
+ * `permissions` section reads as current: there is nothing we can write, so
+ * the installer must not churn the file on every connection. False on
+ * unreadable text (the caller's own null/JSONC handling owns those). */
+export function builtinBrowserRuleCurrent(raw: string, options: Pick<LuminaToolsOptions, "browser">): boolean {
+    const root = parseRoot(raw);
+    if (!root) return false;
+    const section = root["permissions"];
+    if (section !== undefined && section !== null && !Array.isArray(section)) return true;
+    const has = (section ?? []).some(isOurBrowserDenyRule);
+    return has === browserEnabledOf(options);
 }
 
 // ---------------------------------------------------------------------------

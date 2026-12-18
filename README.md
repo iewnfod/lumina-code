@@ -53,6 +53,7 @@ dnf install lumina-code
 ### Composer
 * `@` file mentions and `/` commands (including your own custom OpenCode commands) with autocomplete
 * Attach images even to text-only models — they are routed through a vision model you configure
+* Let the AI see how a page renders: the built-in `web_screenshot` tool captures public sites and your local dev server through the bundled Obscura headless browser
 * Model picker across all configured providers and variants, thinking-depth control, and a build/plan mode switch
 * Prompts typed while a run is in flight are queued server-side — reorder them by drag, edit or remove them, or stop the run and send them at once; the queue survives restarts and syncs across your devices
 
@@ -83,7 +84,7 @@ dnf install lumina-code
 
 Lumina Code ships a pinned OpenCode server binary (currently v2.0.11) as a sidecar and owns its lifecycle — spawn, auth, event stream, shutdown. This mirrors the official OpenCode desktop app: configuration, credentials, and sessions under `~/.config/opencode` and `~/.local/share/opencode` are shared with any opencode you run yourself; only the binary version is controlled. The bundled server's self-updater is disabled — upgrades happen by re-pinning the version and shipping an app update.
 
-The app also installs a small `lumina-tools` plugin into your global `opencode.json` — it provides the always-on plan-mode tool and the configurable vision tool.
+The app also installs a small `lumina-tools` plugin into your global `opencode.json` — it provides the always-on plan-mode tool, the configurable vision tool and the web screenshot tool (bundled Obscura headless browser).
 
 ## Development
 
@@ -106,7 +107,7 @@ pnpm tauri dev
 | Backend check | `cargo check --manifest-path src-tauri/Cargo.toml` |
 | Regenerate file-type icons | `pnpm gen:icons` |
 
-* `pnpm fetch:opencode` is a **prerequisite** for `tauri dev` / `tauri build` — and even for `cargo check`: the server ships as a Tauri resource (`src-tauri/binaries/opencode`) that must exist or the build script fails. `pnpm fetch:frp` feeds the same mechanism for the bundled `frpc` (remote access) and is equally required before local bundles.
+* `pnpm fetch:opencode` is a **prerequisite** for `tauri dev` / `tauri build` — and even for `cargo check`: the server ships as a Tauri resource (`src-tauri/binaries/opencode`) that must exist or the build script fails. `pnpm fetch:frp` feeds the same mechanism for the bundled `frpc` (remote access) and `pnpm fetch:obscura` for the bundled Obscura headless browser (the web screenshot tool); all are equally required before local bundles.
 * The CEF shell is a second app crate (`cef/`) running the same frontend on Tauri v3 alpha with bundled Chromium — for Linux setups where WebKitGTK misbehaves. It needs the shared CEF distribution under `~/.local/share/cef/`.
 * The mobile app reuses the repo's frontend as a second Vite entry (`mobile/`); Android builds need the SDK/NDK — see [mobile/README.md](./mobile/README.md).
 * Point dev at a different server binary: `OPENCODE_BIN=/path/to/opencode pnpm tauri dev`.
@@ -115,11 +116,12 @@ pnpm tauri dev
 
 ### Building each variant yourself
 
-Desktop shells share the same prerequisites — a Rust toolchain, `pnpm install`, and the two bundled sidecars (they ship as Tauri build resources, so even `cargo check` fails without them):
+Desktop shells share the same prerequisites — a Rust toolchain, `pnpm install`, and the three bundled sidecars (they ship as Tauri build resources, so even `cargo check` fails without them):
 
 ```sh
 pnpm fetch:opencode   # pinned OpenCode server (~200 MB)
 pnpm fetch:frp        # frpc for remote access (~13 MB)
+pnpm fetch:obscura    # Obscura headless browser for web screenshots (~70 MB)
 ```
 
 **Desktop — default WebKit shell** (Linux / Windows / macOS):
@@ -134,6 +136,7 @@ pnpm tauri build  # release bundle (.deb/.rpm/AppImage, .exe, .dmg — per host 
 ```sh
 pnpm fetch:opencode:cef
 pnpm fetch:frp:cef
+pnpm fetch:obscura:cef
 pnpm dev:cef      # dev run
 pnpm build:cef    # release bundle
 ```

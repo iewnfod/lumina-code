@@ -28,9 +28,10 @@
 //! back to serving the bundled web UI with HTTP 200, so the probe must check
 //! that the body is JSON, not the SPA's HTML.
 //!
-//! Module layout: `resolve.rs` finds the binary, `probe.rs` holds the
-//! spawn prerequisites (port, password, readiness HTTP), `reap.rs` kills
-//! orphans stranded by earlier runs, and this file orchestrates.
+/// Module layout: `resolve.rs` finds the binary (and the other bundled
+/// resource sidecars — frpc, obscura), `probe.rs` holds the spawn
+/// prerequisites (port, password, readiness HTTP), `reap.rs` kills
+/// orphans stranded by earlier runs, and this file orchestrates.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
@@ -43,7 +44,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 mod probe;
 mod reap;
-mod resolve;
+/// `pub(crate)`: the frpc and obscura sidecars are located through the same
+/// resource/dev/PATH ladder (`resolve_resource_sidecar`) by `crate::frp` and
+/// `crate::obscura`.
+pub(crate) mod resolve;
 
 use probe::{base64_encode, generate_password, wait_until_ready};
 use reap::{clear_server_record, reap_orphaned_servers, write_server_record};
@@ -229,6 +233,18 @@ pub fn opencode_start(
         .current_dir(&working_dir);
     for origin in &origins {
         command.arg("--cors").arg(origin);
+    }
+    // Tell the server — and, through its environment, the lumina-tools
+    // plugin that runs INSIDE the server process — where the bundled
+    // Obscura sidecar lives (the headless browser behind the web_screenshot
+    // tool). The plugin registers that tool only while this is set, so a
+    // server Lumina Code did not launch (the TUI loading the same global
+    // plugin) never advertises it. The variable name mirrors the constant
+    // in src/plugins/luminaTools.js.
+    if let Some(obscura) = crate::obscura::resolve_obscura(&app) {
+        command.env(crate::obscura::BIN_ENV, obscura);
+    } else {
+        log::warn!("Obscura sidecar not found; the web_screenshot tool stays unavailable");
     }
     let mut child = command
         .stdout(Stdio::piped())

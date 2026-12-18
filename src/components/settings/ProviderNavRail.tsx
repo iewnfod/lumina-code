@@ -1,5 +1,5 @@
 import type {ReactNode} from "react";
-import {Globe, ScanEye, ShieldCheck} from "lucide-react";
+import {Globe, ScanEye, ShieldCheck, Camera} from "lucide-react";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import Hint from "../ui/Hint.tsx";
@@ -16,17 +16,18 @@ import type {IntegrationInfo} from "../../backend/opencode/index.ts";
  * component is pure presentation over it.
  */
 
-/** The pane's selection state (the detail view's key). The three tool
- * entries (识图模型 / AI 权限评估 / 网页搜索) are the rail's fixed bottom
+/** The pane's selection state (the detail view's key). The four tool
+ * entries (识图模型 / AI 权限评估 / 网页搜索 / 网页截图) are the rail's fixed bottom
  * group — the first two render ToolModelPane with their feature, the
- * third WebSearchPane. */
+ * third WebSearchPane, the fourth WebScreenshotPane. */
 export type NavSelection =
     | {kind: "integration"; id: string}
     | {kind: "custom"; id: string}
     | {kind: "custom-new"}
     | {kind: "vision"}
     | {kind: "judge"}
-    | {kind: "websearch"};
+    | {kind: "websearch"}
+    | {kind: "browser"};
 
 /** A Tools-group row's avatar: the feature's glyph on the same neutral
  *  chip a custom provider's cube sits on (these rows carry no status
@@ -189,7 +190,8 @@ export default function ProviderNavRail({
             {/* Tools — the rail's fixed bottom group (pane-level concerns,
              * not providers): 识图模型 and AI 权限评估 (each its own
              * ToolModelPane page), then 网页搜索 (WebSearchPane — the
-             * server's built-in search tool). */}
+             * server's built-in search tool), then 网页截图 (WebScreenshotPane
+             * — the bundled headless browser behind web_screenshot). */}
             <GroupLabel>{t["Tools"]}</GroupLabel>
             <NavRow
                 selected={selected?.kind === "vision"}
@@ -232,6 +234,20 @@ export default function ProviderNavRail({
                     </ToolAvatar>
                 }
                 label={t["Web search"]}
+            />
+            <NavRow
+                selected={selected?.kind === "browser"}
+                connected={false}
+                hideDot
+                onClick={() => {
+                    onSelect({kind: "browser"});
+                }}
+                avatar={
+                    <ToolAvatar>
+                        <Camera size={13}/>
+                    </ToolAvatar>
+                }
+                label={t["Web screenshot"]}
             />
         </>
     );

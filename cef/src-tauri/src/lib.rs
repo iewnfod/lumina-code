@@ -15,6 +15,8 @@ mod frp;
 mod lumina_http;
 #[path = "../../../src-tauri/src/notify.rs"]
 mod notify;
+#[path = "../../../src-tauri/src/obscura.rs"]
+mod obscura;
 #[path = "../../../src-tauri/src/opencode/mod.rs"]
 mod opencode;
 #[path = "../../../src-tauri/src/system.rs"]
@@ -94,6 +96,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             system::is_wayland,
             opencode::opencode_start,
+            obscura::obscura_status,
             frp::frp_start,
             frp::frp_stop,
             lumina_http::lumina_request,

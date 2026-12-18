@@ -3,6 +3,7 @@ mod blur;
 mod frp;
 mod lumina_http;
 mod notify;
+mod obscura;
 mod opencode;
 mod system;
 #[cfg(desktop)]
@@ -73,6 +74,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             system::is_wayland,
             opencode::opencode_start,
+            obscura::obscura_status,
             frp::frp_start,
             frp::frp_stop,
             lumina_http::lumina_request,

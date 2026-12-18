@@ -29,6 +29,7 @@ or ask the user to enter the plan mode for you.
 | Fetch pinned OpenCode server sidecar (~200 MB, once per version bump) | `pnpm fetch:opencode` (also: `--all` for every target / explicit Rust triples) |
 | Fetch the sidecar into the CEF shell's binaries/ | `pnpm fetch:opencode:cef` (same args; sets `LUMINA_BINARIES_DIR`) |
 | Fetch the pinned frpc resource sidecar (~13 MB, remote access) | `pnpm fetch:frp` (same args as fetch:opencode; `FRP_MIRROR=<prefix>` pins a GitHub mirror, mirror chain otherwise; `:cef` variant too) |
+| Fetch the pinned Obscura resource sidecar (~70 MB, the headless browser behind the web_screenshot tool) | `pnpm fetch:obscura` (same args; `OBSCURA_MIRROR=<prefix>` pins a mirror; verified against the digests pinned IN the script; `:cef` variant too) |
 | Run the app (default webkit shell) | `pnpm tauri dev` |
 | Run the app (CEF/Chromium shell, Linux) | `pnpm dev:cef` — needs `~/.local/share/cef/cef_linux_x86_64` (the shared CEF binary distribution; the first cold build downloads it into OUT_DIR otherwise — through a proxy if the direct route stalls) |
 | Release-build the webkit shell | `pnpm tauri build` |
@@ -48,7 +49,14 @@ or ask the user to enter the plan mode for you.
   are gitignored. The sidecar is also a hard
   dependency of the BUILD SCRIPT — `cargo check` alone fails without it, and
   every CI job fetches it first. `pnpm fetch:frp` feeds the SAME
-  mechanism for `binaries/frpc` (remote access) — same CI prerequisite.
+  mechanism for `binaries/frpc` (remote access) and `pnpm fetch:obscura`
+  for `binaries/obscura` (the headless browser behind the web_screenshot
+  tool) — same CI prerequisite. The two fetch scripts share their
+  download/verify/extract plumbing (`scripts/sidecar-fetch-lib.mjs`, zero
+  npm imports so plain `node` runs them); its stall timeout covers the
+  response BODY (a mirror that answers with headers and then sends nothing
+  used to hang the script forever), with a total-time backstop for a
+  route that trickles forever.
   Version note: the frpc pin (FRP_VERSION, GitHub releases) and the
   compose frps image tag MAY briefly differ — snowdreamtech's Docker
   Hub repository lags fatedier's releases (0.71.1 era: Hub had no
@@ -519,6 +527,105 @@ src/
 │                          #   assembled (built-in prompt + AGENTS.md /
 │                          #   instructions), skipped for lumina-*
 │                          #   helper agents.
+│                          #   WEB SCREENSHOTS (2026-12): the `web_screenshot`
+│                          #   tool — the AI's way to SEE how a page renders
+│                          #   (layout, styling, its own frontend change on a
+│                          #   dev server). It runs the bundled Obscura
+│                          #   headless browser (a Tauri RESOURCE sidecar,
+│                          #   fetch-obscura.mjs) as a RESIDENT `obscura mcp`
+│                          #   child speaking JSON-RPC over stdio — the CLI's
+│                          #   `fetch --screenshot` takes no `--font-dir`
+│                          #   and renders CJK as boxes, the mcp server loads
+│                          #   font directories). WHICH FONTS: Obscura holds every
+│                          #   font file it is given WHOLE in resident memory
+│                          #   (measured on v0.2.9 — this dev machine's full system
+│                          #   font dirs, 941 files / 1.1 GB on disk, held 1.1–1.3
+│                          #   GB RSS), so the plugin never hands it the system
+│                          #   directories outright: planFontDirs scans them and,
+│                          #   when they exceed a budget, selectFontFiles picks by
+│                          #   file name — the CJK sans family (budget-exempt, the
+│                          #   reason fonts are loaded), then a broad Latin face, a
+│                          #   monospace face, a serif Latin face, the other-script
+│                          #   Noto faces and, LAST, a serif CJK face; regular and
+│                          #   bold weights only; 32 MB for everything past the CJK
+│                          #   sans. A system that fits the budget, or an empty
+│                          #   selection, gets the full directories back. The chosen
+│                          #   files are COPIED into one staging directory
+│                          #   (<tmp>/lumina-obscura-fonts — shared across
+│                          #   instances, incremental by file size, copy-then-
+│                          #   rename): Obscura's --font-dir silently SKIPS symbolic
+│                          #   links (verified: links rendered CJK as boxes at the
+│                          #   no-font memory; copies rendered and held 93 MB RSS on
+│                          #   this machine, down from 1.34 GB). createBrowserHost
+│                          #   keeps
+│                          #   ONE child per ACCESS CLASS (`public` without
+│                          #   `--allow-private-network`, `loopback` with it
+│                          #   — a public page's scripts can never reach the
+│                          #   private network through the loopback slot):
+│                          #   lazy start, captures serialized per class (one
+│                          #   page session per process), a 45 s capture
+│                          #   deadline that recycles a wedged process, idle
+│                          #   shutdown after 60 s (it holds its fonts until
+│                          #   then), restart after a crash;
+│                          #   the loopback child runs without proxy env (an
+│                          #   HTTP_PROXY set makes even localhost go to the
+│                          #   proxy). One call = navigate → optional
+│                          #   `script` (awaited; it may change the layout
+│                          #   a scroll target sits in) → optional
+│                          #   `waitFor` selector → a metadata read →
+│                          #   optional `scrollTo` → `browser_screenshot`.
+│                          #   THE CAPTURE IS A WINDOW: width×height
+│                          #   (default 1280×720, height 240–4096 — the
+│                          #   bound is the model's legibility, 1280×2400
+│                          #   measured fine; the engine's own ceiling is
+│                          #   16 megapixels) laid out at that size by the
+│                          #   screenshot call WITHOUT touching the live
+│                          #   page's innerWidth. `scrollTo` takes a pixel
+│                          #   offset, "top"/"bottom", a CSS selector or
+│                          #   page text (the first heading containing it,
+│                          #   else the deepest element that does) and runs
+│                          #   as an evaluate script — NOT the engine's
+│                          #   browser_scroll or scrollIntoView: Obscura
+│                          #   reports a ZERO box for inline anchors
+│                          #   (`<span id="History">`), which send every
+│                          #   scroll back to 0, so the script walks up to
+│                          #   the first ancestor with a layout box
+│                          #   (verified on a Wikipedia article:
+│                          #   #References lands at offset 14857, where the
+│                          #   section is). `fullPage` captures the page's
+│                          #   own height, and refuses a page above the
+│                          #   height bound with that height and the
+│                          #   scrollTo advice. The summary text says which
+│                          #   window of the page the capture is (scroll
+│                          #   offset, page height, the next offset to ask
+│                          #   for) and names a capped size or a `scrollTo`
+│                          #   that matched nothing — both only warn.
+│                          #   The result is a markdown summary plus the
+│                          #   picture INLINE as a `{type:"file", uri: data:…}`
+│                          #   part (the server's Tool.FileContent shape —
+│                          #   e2e-verified on v2.0.11: a vision model
+│                          #   describes the picture; a text-only model gets
+│                          #   the server's "does not support image input"
+│                          #   swap and the summary's saved path for the
+│                          #   `vision` tool) and the PNG under
+│                          #   `<session>/.lumina/screenshots/` (30 kept).
+│                          #   classifyTarget refuses non-http(s) (Obscura
+│                          #   reads file://) and private ranges at the tool
+│                          #   boundary. The tool registers only while the
+│                          #   Rust host handed the sidecar path over
+│                          #   (LUMINA_OBSCURA_BIN — never under the TUI) and
+│                          #   the `browser` option is on; BROWSER_GUIDE
+│                          #   rides the context hook's DIAGRAM_GUIDE slot
+│                          #   while it is (use webfetch to only READ a
+│                          #   page; the built-in `browser` tools are not
+│                          #   available here), and TOOL_GUIDES gained a
+│                          #   browser entry. setup() returns an unload
+│                          #   cleanup that disposes the host (the server
+│                          #   closing stdin already ends the children —
+│                          #   e2e-verified: none survive the server).
+│                          #   Pure halves + the host (injected `spawn`,
+│                          #   fake child in tests) + runCapture (scripted
+│                          #   `call`) are named-exported and node-tested.
 │   ├── officeTools.js     #   The OFFICE-TOOLS plugin host — a SEPARATE
 │                          #   plugin from lumina-tools on purpose (that
 │                          #   one is the OpenCode system-enhancement
@@ -640,6 +747,10 @@ src/
 │   │                      #   renamed (a second backend adopts them). Also
 │   │                      #   SessionList / SessionCreateBody / PromptFile +
 │   │                      #   fileRefToPromptFile; re-exports chatMessages.ts.
+│   │                      #   ToolContentPiece models a tool-result piece:
+│   │                      #   text, or a file `{type:"file", uri, mime,
+│   │                      #   name}` (web_screenshot's inline picture — a
+│   │                      #   file piece has no `text`; filter on `type`).
 │   ├── chatMessages.ts    # The transcript's message VIEW MODEL: Assistant*Part,
 │   │                      #   ChatUserMessage (with the LOCAL-ONLY
 │   │                      #   localKey/sendFailed/command fields of the
@@ -1047,6 +1158,15 @@ src/
 │   │                      #   create-only — the name never follows the
 │   │                      #   later AI-generated title.
 │   │                      #   node-testable (fake api).
+│   ├── obscuraSidecar.ts # The Obscura sidecar's status as the Rust host
+│   │                      #   reports it (src-tauri/src/obscura.rs's
+│   │                      #   `obscura_status` command — the only naming of
+│   │                      #   it on this side; change both or never): the
+│   │                      #   resolved path, the `--version` line, or the
+│   │                      #   probe's error. Feeds the 网页截图 settings
+│   │                      #   pane's status row. The sidecar itself is run
+│   │                      #   by the PLUGIN inside the opencode server
+│   │                      #   process (see luminaTools.js), not here.
 │   ├── useLuminaTools.ts  # The custom-tools plugin's install half:
 │   │                      #   ensureLuminaToolsPlugin(api, options?) writes the
 │   │                      #   plugin file + the config entry (diff-gated — the
@@ -1071,6 +1191,12 @@ src/
 │   │                      #   read-back current options first);
 │   │                      #   omitting them preserves what's configured.
 │   │                      #   Failures log and degrade to "tool absent".
+│   │                      #   builtinBrowserRuleCurrent is the third
+│   │                      #   upgrade trigger beside the agent and command
+│   │                      #   probes: an install written before the built-in
+│   │                      #   `browser` tool set's deny rule existed (or a
+│   │                      #   hand edit that dropped it) rewrites the file
+│   │                      #   once even though the options are unchanged.
 │   ├── toolPluginConfig.ts # Pure custom-tools config logic (moved out of
 │   │                      #   components/settings when useLuminaTools needed
 │   │                      #   it — layering, §3.1): the lumina-tools plugin
@@ -3595,6 +3721,10 @@ src/
     │   │                  #   spinner: a restart orphan, see ToolCard)
     │   ├── ThinkingBlock.tsx # Reasoning disclosure (live while streaming)
     │   ├── ToolCard.tsx   # One tool call as a FoldRow (detail/accent lines;
+    │   │                  #   a picture the tool attached (web_screenshot's
+    │   │                  #   inline data-URI file part) renders as a
+    │   │                  #   bordered thumbnail above the text, straight
+    │   │                  #   from the transcript;
     │   │                  #   file-mutating tools expand to a git-diff view;
     │   │                  #   failed calls show ONLY the error reason — no
     │   │                  #   attempted diff, no accent counts — and fold
@@ -3631,7 +3761,10 @@ src/
     │   ├── toolMeta.ts    # Pure tool display table + input-shape helpers
     │   │                  #   (TOOL_META, toolDisplayName, errorText,
     │   │                  #   inputFilePath for the diff's language
-    │   │                  #   detection; patch shares edit's entry).
+    │   │                  #   detection; patch shares edit's entry;
+    │   │                  #   web_screenshot — the lumina-tools plugin's
+    │   │                  #   Obscura capture — is a Globe-family markdown
+    │   │                  #   entry beside webfetch/websearch).
     │   │                  #   node-testable.
     │   ├── toolDiff.ts    # Pure diff model for edit/apply_patch/write inputs
     │   │                  #   (LCS line diff, patchText coloring, changed-line
@@ -4797,6 +4930,32 @@ src/
     │                      #   (the footer says so), and the provider the AI
     │                      #   picked inside the tool's form lives in the
     │                      #   server's database with no read endpoint.
+    ├── WebScreenshotPane.tsx # The「网页截图」tool pane — the nav rail's
+    │                      #   FOURTH Tools entry: a ToolPaneHeader with the
+    │                      #   feature switch plus one diagnostic status row
+    │                      #   (obscuraSidecar.ts's probe: the engine's
+    │                      #   version, its path on hover, or why it is
+    │                      #   missing — a tool that silently stayed
+    │                      #   unregistered would otherwise never explain
+    │                      #   itself). The switch owns the lumina-tools
+    │                      #   plugin's `web_screenshot` tool AND, with it,
+    │                      #   the removal of the built-in `browser` tool
+    │                      #   set: ON is the absent option, OFF is
+    │                      #   `{"enabled": false}` (withBrowserEnabled), and
+    │                      #   the installer writes or removes the deny rule
+    │                      #   to match — one switch never leaves the model
+    │                      #   with neither tool or with both. A machine-local
+    │                      #   setting (no settings sync).
+    ├── useToolsOptionSave.ts # The Tools panes' ONE save path
+    │                      #   (ToolModelPane's model picks, the web
+    │                      #   screenshot switch): the shared installer
+    │                      #   re-reads and merges — its options argument
+    │                      #   REPLACES the stored ones, so callers spread
+    │                      #   the read-back current options first — and the
+    │                      #   skipped/failed outcomes surface exactly as
+    │                      #   before (extracted from ToolModelPane when
+    │                      #   WebScreenshotPane needed the same moves).
+    │                      #   Returns the in-flight flag and the saver.
     ├── ProviderDetail.tsx # One OFFICIAL provider's detail page (the
     │                      #   provider-nav redesign): header (avatar +
     │                      #   name + the Connected badge (env ones hint
@@ -5068,6 +5227,25 @@ src/
     │                      #   opencode/configFiles.ts; the custom-tools
     │                      #   twin toolPluginConfig.ts also lives in
     │                      #   opencode/ now). node-testable.
+    │                      #   ALSO OWNS the web screenshot switch (2026-12):
+    │                      #   the `browser` option (ABSENT = on — the tool
+    │                      #   ships on; `{"enabled": false}` is the opt-out,
+    │                      #   withBrowserEnabled) and the rule that removes
+    │                      #   the SERVER's built-in `browser` tool set while
+    │                      #   it is on — BUILTIN_BROWSER_DENY_RULE
+    │                      #   ({action:"browser", resource:"*",
+    │                      #   effect:"deny"}, OpenCode's documented way to
+    │                      #   drop the catalog; e2e-verified on v2.0.11) in
+    │                      #   the GLOBAL `permissions` array, kept present
+    │                      #   exactly once and LAST (last match wins; a
+    │                      #   project config that allows `browser` again
+    │                      #   still outranks it). mergeBuiltinBrowserRule
+    │                      #   only ever moves that one exact rule — the
+    │                      #   user's own browser rules stay — skips a
+    │                      #   non-array `permissions` section (the rest of
+    │                      #   the write proceeds) and drops the section
+    │                      #   when the removal leaves it empty. The switch
+    │                      #   is MACHINE-LOCAL: not in the settings sync.
 ```
 
 ### Backend (`src-tauri/src/`) — the webkit shell
@@ -5232,10 +5410,35 @@ src-tauri/src/
 │                  #   only and cuts frp's raw TCP frame — live-observed
 │                  #   as "session shutdown"). secure=false → legacy raw
 │                  #   TCP + frp's own TLS (direct-reach deployments).
-│                  #   Binary resolution mirrors resolve.rs: resource dir →
-│                  #   dev checkout binaries/ → PATH. The frontend half is
+│                  #   Binary resolution is the shared resource-sidecar
+│                  #   ladder in opencode/resolve.rs
+│                  #   (resolve_resource_sidecar: $FRPC_BIN → resource
+│                  #   dir → dev checkout binaries/ → PATH — the same
+│                  #   ladder obscura resolves through). The frontend half is
 │                  #   hooks/useServerFrp.ts (registration/heartbeat live
 │                  #   there — Rust only supervises the process).
+├── obscura.rs    # The Obscura sidecar (the Rust headless browser behind the
+│                  #   lumina-tools plugin's web_screenshot tool) — the
+│                  #   frpc split with NO process to supervise: the PLUGIN,
+│                  #   running inside the opencode server process, owns the
+│                  #   `obscura mcp` child and its lifecycle. Rust only (1)
+│                  #   locates the sidecar (resolve_obscura —
+│                  #   resolve_resource_sidecar with the $OBSCURA_BIN dev
+│                  #   override) and hands its path to the server as the
+│                  #   LUMINA_OBSCURA_BIN environment variable at spawn time
+│                  #   (opencode_start, the OPENCODE_SERVER_PASSWORD pattern;
+│                  #   the plugin registers web_screenshot only while it is
+│                  #   set — mirrored in src/plugins/luminaTools.js's
+│                  #   OBSCURA_BIN_ENV, change both or never), and (2)
+│                  #   probes it for the 网页截图 settings pane: the
+│                  #   `obscura_status` command answers
+│                  #   {path, version, error} — `<bin> --version` runs on a
+│                  #   dedicated thread and the sync command waits on a
+│                  #   5 s bounded channel, so a wedged binary never blocks
+│                  #   the GTK main thread indefinitely. Mounted by BOTH
+│                  #   shells (the CEF shell ships the sidecar too, and
+│                  #   registers the same command); the mobile shell mounts
+│                  #   neither — it talks to the desktop's server.
 ├── notify.rs      # desktop_notify: the Linux notification sender over a
 │                  #   PERSISTENT zbus session connection (OnceLock, process
 │                  #   lifetime). tauri-plugin-notification/notify-rust drops
@@ -5368,9 +5571,18 @@ src-tauri/src/
     │              #   the `opencode_start` command (spawn `opencode serve` with a
     │              #   generated password + OPENCODE_SERVER_PASSWORD, the webview
     │              #   origin to --cors, version-pin enforcement, monitor thread
-    │              #   emitting "opencode-status") and shutdown.
+    │              #   emitting "opencode-status") and shutdown. It also
+    │              #   spawns the server with LUMINA_OBSCURA_BIN set to the
+    │              #   resolved Obscura sidecar path (see obscura.rs) — the
+    │              #   server's environment is how the plugin inside it
+    │              #   learns where its browser engine lives.
     ├── resolve.rs # Binary discovery ($OPENCODE_BIN → RESOURCE sidecar →
     │              #   dev checkout → PATH → ~/.opencode/bin) +
+    │              #   resolve_resource_sidecar, the ladder the OTHER
+    │              #   resource sidecars (frpc, obscura) share
+    │              #   (`pub(crate)`, reached by crate::frp and
+    │              #   crate::obscura): $<OVERRIDE_ENV> → resource dir →
+    │              #   dev checkout → PATH, no version pin to enforce — and
     │              #   `--version` parsing. The sidecar ships as a Tauri
     │              #   RESOURCE (maps in tauri.*.conf.json) in the app's
     │              #   PRIVATE dir (/usr/lib/Lumina Code/ on Linux
@@ -5410,8 +5622,8 @@ dependency versions.
   the shell must live at `cef/src-tauri` — there is no `--project` flag.
 - `cef/src-tauri/src/lib.rs` — shell-only wiring: `.runtime(Cef)` (v3's
   DynRuntime — the shared modules' command signatures stay ungenericized),
-  `cef_entry_point`, the `LUMINA_DEVTOOLS=1` hook. The five backend modules
-  (blur/notify/system/opencode) are mounted **single-source** via
+  `cef_entry_point`, the `LUMINA_DEVTOOLS=1` hook. The backend modules
+  (blur/notify/system/opencode/frp/obscura) are mounted **single-source** via
   `#[path = "../../../src-tauri/src/..."]` — child mods resolve relative to
   each file's own directory, so the whole `opencode/` tree comes along.
   **Invariant: the shared modules must compile under BOTH tauri majors**

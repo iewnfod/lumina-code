@@ -1,6 +1,7 @@
 import {
     BadgeCheck,
     Bot,
+    Camera,
     ClipboardCheck,
     ClipboardList,
     FilePen,
@@ -63,6 +64,10 @@ export const TOOL_META: Record<string, {title: TranslationKey; icon: LucideIcon;
     todoread: {title: "Todo", icon: ListTodo},
     webfetch: {title: "Fetch", icon: Globe, markdown: true},
     websearch: {title: "Search", icon: Globe, markdown: true},
+    // Lumina Code's web screenshot tool (lumina-tools plugin, over the
+    // bundled Obscura headless browser) — the AI's way to SEE a rendered
+    // page. Its result is a markdown summary plus the inline picture.
+    web_screenshot: {title: "Web screenshot", icon: Camera, markdown: true},
     // The question tool — the "AI asks the user" surface. Distinct from the
     // generic wrench so its FoldRow reads as a question, not a tool call.
     question: {title: "Question", icon: MessageCircleQuestion},

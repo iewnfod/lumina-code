@@ -48,6 +48,54 @@ pub(super) fn resolve_opencode(app: &AppHandle) -> Option<(PathBuf, bool)> {
     well_known_opencode().map(|p| (p, false))
 }
 
+/// Locate a bundled RESOURCE sidecar by its stable name — frpc and obscura,
+/// the `resources` maps in tauri.linux/macos/windows.conf.json fetched by
+/// scripts/fetch-frp.mjs / fetch-obscura.mjs. In order:
+/// 1. `$<override_env>` (explicit dev override)
+/// 2. the app's resource dir (the packaged sidecar — see `resource_sidecar`)
+/// 3. the dev checkout layout (`<repo>/src-tauri/binaries/<name>`, two
+///    levels above the debug executable `tauri dev` builds — the resources
+///    map's source path)
+/// 4. a PATH scan
+///
+/// Unlike `resolve_opencode` there is no version pin to enforce (the
+/// sidecars are app-private engines, not a server whose behavior the app is
+/// written against) and no caller-owned well-known location, so the answer
+/// is the path alone.
+pub(crate) fn resolve_resource_sidecar(app: &AppHandle, override_env: &str, name: &str) -> Option<PathBuf> {
+    if let Ok(bin) = std::env::var(override_env) {
+        let p = PathBuf::from(&bin);
+        if p.is_file() {
+            return Some(p);
+        }
+        log::warn!("{override_env}={bin} does not exist, falling back to search");
+    }
+    if let Ok(dir) = app.path().resource_dir() {
+        let p = dir.join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(exe_dir) = std::env::current_exe() {
+        let p = exe_dir.parent()?.parent()?.join("binaries").join(name);
+        let canonical = p.canonicalize().unwrap_or(p);
+        if canonical.is_file() {
+            return Some(canonical);
+        }
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    for dir in path.split(if cfg!(windows) { ';' } else { ':' }) {
+        if dir.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(dir).join(name);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 /// The sidecar's name inside the resource dir / the fetch script's stable
 /// output name (see scripts/fetch-opencode.mjs).
 fn sidecar_name() -> &'static str {

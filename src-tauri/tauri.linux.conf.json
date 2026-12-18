@@ -3,7 +3,8 @@
   "bundle": {
     "resources": {
       "binaries/opencode": "opencode",
-      "binaries/frpc": "frpc"
+      "binaries/frpc": "frpc",
+      "binaries/obscura": "obscura"
     }
   }
 }

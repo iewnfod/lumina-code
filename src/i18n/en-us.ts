@@ -414,6 +414,17 @@ const enUs = {
     "Stored in the global OpenCode config; a project config's own setting takes precedence":
         "Stored in the global OpenCode config; a project config's own setting takes precedence",
     "Unrecognized value — treated as not set": "Unrecognized value — treated as not set",
+    // --- Web screenshot (Model settings → Tools; the bundled Obscura headless browser) ---
+    "Web screenshot": "Web screenshot",
+    "Lets the AI load web pages in a bundled headless browser and look at a screenshot":
+        "Lets the AI load web pages in a bundled headless browser and look at a screenshot",
+    "Headless browser engine not found": "Headless browser engine not found",
+    "Reinstall Lumina Code, or run pnpm fetch:obscura in a development build":
+        "Reinstall Lumina Code, or run pnpm fetch:obscura in a development build",
+    "Public sites and this machine's localhost only; other private addresses are refused":
+        "Public sites and this machine's localhost only; other private addresses are refused",
+    "Turning this off also restores the server's built-in browser tools, which cannot connect to a browser in Lumina Code":
+        "Turning this off also restores the server's built-in browser tools, which cannot connect to a browser in Lumina Code",
     // --- Office tools (office-tools plugin + document preview) ---
     "Write document": "Write document",
     "Read document": "Read document",

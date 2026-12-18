@@ -486,45 +486,11 @@ fn kill_wedged_child(app: &AppHandle) {
     }
 }
 
-/// Locate the frpc binary, in order:
-/// 1. `$FRPC_BIN` (explicit dev override)
-/// 2. the resource sidecar (`resources` maps in tauri.*.conf.json,
-///    fetched per platform by scripts/fetch-frp.mjs)
-/// 3. the dev checkout layout (`<repo>/src-tauri/binaries/frpc[.exe]`)
-/// 4. a PATH scan
+/// Locate the frpc binary through the shared resource-sidecar ladder
+/// (`$FRPC_BIN` override → resource dir → dev checkout → PATH) — see
+/// opencode/resolve.rs's `resolve_resource_sidecar`; obscura resolves the
+/// same way.
 fn resolve_frpc(app: &AppHandle) -> Option<PathBuf> {
-    if let Ok(bin) = std::env::var("FRPC_BIN") {
-        let p = PathBuf::from(&bin);
-        if p.is_file() {
-            return Some(p);
-        }
-        log::warn!("FRPC_BIN={bin} does not exist, falling back to search");
-    }
     let name = if cfg!(windows) { "frpc.exe" } else { "frpc" };
-    if let Ok(dir) = app.path().resource_dir() {
-        let p = dir.join(name);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    // tauri dev runs from <repo>/src-tauri/target/<profile>/; the fetched
-    // binary sits two levels above (the resources map's source path).
-    if let Ok(exe_dir) = std::env::current_exe() {
-        let p = exe_dir.parent()?.parent()?.join("binaries").join(name);
-        let canonical = p.canonicalize().unwrap_or(p);
-        if canonical.is_file() {
-            return Some(canonical);
-        }
-    }
-    let path = std::env::var("PATH").unwrap_or_default();
-    for dir in path.split(if cfg!(windows) { ';' } else { ':' }) {
-        if dir.is_empty() {
-            continue;
-        }
-        let p = PathBuf::from(dir).join(name);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    None
+    crate::opencode::resolve::resolve_resource_sidecar(app, "FRPC_BIN", name)
 }

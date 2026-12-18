@@ -1,6 +1,5 @@
-import {useMemo, useRef, useState, type ReactNode} from "react";
+import {useMemo, useRef, type ReactNode} from "react";
 import {ScanEye, ShieldAlert, ShieldCheck} from "lucide-react";
-import {error as logError, info as logInfo, warn as logWarn} from "@tauri-apps/plugin-log";
 import {useColors} from "../../hooks/colors.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import type {OpenCodeBackend} from "../../backend/opencode/index.ts";
@@ -14,10 +13,10 @@ import {
     type JudgeLevel,
     type LuminaToolsOptions,
 } from "../../opencode/toolPluginConfig.ts";
-import {ensureLuminaToolsPlugin} from "../../opencode/useLuminaTools.ts";
 import {markSettingsSyncDirty} from "../../opencode/settingsSync.ts";
 import type {GlobalConfigTarget} from "./modelConfig.ts";
 import {ToolPaneHeader, ToolPaneRow, ToolPaneUnavailable, useModelsList} from "./modelSettingsChrome.tsx";
+import {useToolsOptionSave} from "./useToolsOptionSave.ts";
 import Switch from "./Switch.tsx";
 
 /**
@@ -128,7 +127,6 @@ export default function ToolModelPane({
     const spec = FEATURES[feature];
     const t = useI18n();
     const colors = useColors();
-    const [busy, setBusy] = useState(false);
     // The picker's visibility filter: /api/model already lists only
     // CONNECTED providers' models, and rows hidden from the composer's
     // picker (useDisabledModels) are not offered here either — the
@@ -148,44 +146,10 @@ export default function ToolModelPane({
      *  high-risk switch; reads "standard" everywhere else). */
     const highRisk = judgeLevelOf(currentOptions);
 
-    /** Save a model choice ("" = off) through the shared installer: it
-     * re-reads the config fresh, writes the plugin file when it differs
-     * and merges our entry — plan_mode stays always-on either way. The
-     * installer's options argument REPLACES the stored options
-     * wholesale, so the read-back current options are spread first: a
-     * sibling field (vision ↔ judge ↔ the plugin-level systemPrompt)
-     * must survive every save. A failure surfaces the error and changes
-     * nothing. */
-    const save = (next: LuminaToolsOptions, what: string) => {
-        if (!api || !target || busy) return;
-        if (rawConfig === null) {
-            onActionError(t["Failed to load config"]);
-            return;
-        }
-        setBusy(true);
-        onBusyChange(true);
-        ensureLuminaToolsPlugin(api, next)
-            .then((result) => {
-                if (result.status === "skipped" && result.reason === "jsonc") {
-                    onActionError(t["The config file uses JSONC (comments) and cannot be edited here. Open it to edit manually."]);
-                } else if (result.status === "skipped") {
-                    onActionError(`${t["Save failed"]}: ${result.reason}`);
-                    logWarn(`lumina-tools save skipped: ${result.reason}`).catch(() => {});
-                } else {
-                    logInfo(`Saved lumina-tools config (${what}) to ${target.file}`).catch(() => {});
-                    onActionError(null);
-                    onSaved();
-                }
-            })
-            .catch((e) => {
-                onActionError(`${t["Save failed"]}: ${e}`);
-                logError(`Failed to save custom-tools config: ${e}`).catch(() => {});
-            })
-            .finally(() => {
-                setBusy(false);
-                onBusyChange(false);
-            });
-    };
+    // Every save goes through the Tools panes' shared path (the installer
+    // re-reads and merges; its options argument replaces the stored ones,
+    // hence the spread of the read-back current options at every call).
+    const {busy, save} = useToolsOptionSave({api, target, rawConfig, onActionError, onBusyChange, onSaved});
 
     /** Pick the feature's model ("" = off). */
     const choose = (model: string) => {

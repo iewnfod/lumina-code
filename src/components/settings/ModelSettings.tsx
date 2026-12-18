@@ -28,6 +28,7 @@ import {
 
 import ToolsPane from "./ToolModelPane.tsx";
 import WebSearchPane from "./WebSearchPane.tsx";
+import WebScreenshotPane from "./WebScreenshotPane.tsx";
 import {JudgeAuditHistory} from "./JudgeAuditHistory.tsx";
 import ProviderDetail from "./ProviderDetail.tsx";
 import CustomProviderDetail from "./CustomProviderDetail.tsx";
@@ -241,6 +242,7 @@ export default function ModelSettings({
         : selected.kind === "custom-new" ? "custom-new"
         : selected.kind === "vision" ? "vision"
         : selected.kind === "websearch" ? "websearch"
+        : selected.kind === "browser" ? "browser"
         : "judge";
     const detailTitle =
         selected == null ? ""
@@ -249,6 +251,7 @@ export default function ModelSettings({
         : selected.kind === "custom-new" ? t["Add custom provider"]
         : selected.kind === "vision" ? t["Vision model"]
         : selected.kind === "websearch" ? t["Web search"]
+        : selected.kind === "browser" ? t["Web screenshot"]
         : t["AI permission evaluation"];
 
     const detailNode: ReactNode = selected == null ? (
@@ -328,6 +331,16 @@ export default function ModelSettings({
             rawConfig={rawConfig}
             configError={configError}
             integrations={integrations}
+            onActionError={setActionError}
+            onBusyChange={setBusy}
+            onSaved={loadConfig}
+        />
+    ) : selected.kind === "browser" ? (
+        <WebScreenshotPane
+            api={oc}
+            target={target}
+            rawConfig={rawConfig}
+            configError={configError}
             onActionError={setActionError}
             onBusyChange={setBusy}
             onSaved={loadConfig}

@@ -8,6 +8,7 @@ import {asOpenCode, type OpenCodeBackend} from "../backend/opencode/index.ts";
 import {globalConfigTarget} from "./configFiles.ts";
 import {useConnection} from "../backend/connectionContext.tsx";
 import {
+    builtinBrowserRuleCurrent,
     freshConfigWithToolsPlugin,
     luminaDailyAgentMissing,
     LUMINA_TOOLS_PLUGIN_DIR,
@@ -92,6 +93,11 @@ async function ensureLuminaToolsPluginLocked(
         luminaJudgeAgentMissing(raw, desired) ||
         (Boolean(desired.permissionJudge?.model) && !luminaJudgeAgentCurrent(raw, desired));
     const commandsStale = raw === "" || !managedCommandsCurrent(raw, target.file);
+    // The built-in browser tool set's deny rule rides the same upgrade
+    // path: an install written by a build without it (or a hand edit that
+    // dropped the rule) must gain it once even though the options are
+    // unchanged.
+    const browserRuleStale = raw === "" || !builtinBrowserRuleCurrent(raw, desired);
 
     const pluginDir = `${target.directory.replace(/\/+$/, "")}/${LUMINA_TOOLS_PLUGIN_DIR}`;
     // v2.0.11 quirk: fs/read on a directory that doesn't exist yet
@@ -105,7 +111,7 @@ async function ensureLuminaToolsPluginLocked(
         await api.writeTextFile(`${pluginDir}/index.js`, luminaToolsPluginSource);
         wrote = true;
     }
-    if (entryMissing || optionsChanged || agentMissing || judgeAgentStale || commandsStale) {
+    if (entryMissing || optionsChanged || agentMissing || judgeAgentStale || commandsStale || browserRuleStale) {
         const text = raw === ""
             ? freshConfigWithToolsPlugin(pluginPath, desired, target.file)
             : mergeLuminaToolsPlugin(raw, pluginPath, desired, target.file);

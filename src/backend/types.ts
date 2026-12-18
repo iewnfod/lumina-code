@@ -422,10 +422,18 @@ export interface SessionStatsInfo {
     models: ModelUsageStat[];
 }
 
-/** One text piece of a tool result (`content: [{type:"text", text}]`). */
+/** One piece of a tool result. Text is the common case
+ *  (`content: [{type:"text", text}]`); a tool may also attach a file
+ *  (`{type:"file", uri, mime, name?}` — the server's Tool.FileContent
+ *  shape, e.g. web_screenshot's picture as a data URI). A file piece has
+ *  no `text`, which is why every reader filters on `type` first. */
 export interface ToolContentPiece {
     type: string;
     text: string;
+    /** A file piece: a data URI (the bytes inline) or a reference. */
+    uri?: string;
+    mime?: string;
+    name?: string;
 }
 
 export interface ToolState {

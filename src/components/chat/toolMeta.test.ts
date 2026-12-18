@@ -72,6 +72,8 @@ test("toolOutputIsMarkdown marks exactly the markdown-by-spec tools", () => {
     assert.equal(toolOutputIsMarkdown("webfetch"), true);
     assert.equal(toolOutputIsMarkdown("websearch"), true);
     assert.equal(toolOutputIsMarkdown("vision"), true);
+    // The web screenshot tool's text part is a composed markdown summary.
+    assert.equal(toolOutputIsMarkdown("web_screenshot"), true);
     // Verbatim-output tools must stay plain — a renderer would mangle
     // their syntax.
     assert.equal(toolOutputIsMarkdown("bash"), false);
