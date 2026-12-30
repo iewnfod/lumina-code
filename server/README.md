@@ -220,6 +220,9 @@ http:
 > 不确定，一次 reload 就可能换成坏的那份。http provider 接管后
 > **删除**静态 `/t/` 段（保留静态的 `/~!frp` —— 动态端点不生成它）。
 
+用 Dokploy 部署（两个 Application + 自带 Traefik，frps 不发布端口）的配置
+步骤见 [DEPLOY_DOKPLOY.md](./DEPLOY_DOKPLOY.md)。
+
 **信任模型（务必知悉）**：
 
 - 桌面 opencode 的 Basic-auth 密码会**存放在本服务器**并发放给任何
