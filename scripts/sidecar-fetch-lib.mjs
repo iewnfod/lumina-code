@@ -121,14 +121,37 @@ async function fetchBytes(url, stallMs = 45_000, totalMs = FETCH_TOTAL_MS) {
     }
 }
 
-async function fetchThroughMirrors(releaseBase, path, mirrorEnv, mirrors, timeouts) {
+/** Downloads `path` through the mirror chain and returns the FIRST body
+ *  that is acceptable. Without `expectedSha256` any 200 body is; with it the
+ *  digest is checked PER ROUTE — a 200 whose bytes fail the digest counts as
+ *  a failed route and the next one is tried, exactly like a non-200 or a
+ *  stalled transfer (a mirror can serve a substituted or stale file under a
+ *  200; checking only after the loop let the first route's bad 200 end the
+ *  script with the remaining routes untried). Every route's outcome lands in
+ *  the final error; a mismatch names the digest actually received and its
+ *  byte count — the v0.11.1 release failed on a one-digit error in a pinned
+ *  digest, and a bare "sha256 mismatch" gave the log nothing to compare. */
+async function fetchThroughMirrors(releaseBase, path, mirrorEnv, mirrors, timeouts, expectedSha256) {
     const errors = [];
     for (const prefix of mirrorChain(mirrorEnv, mirrors)) {
         const url = `${prefix}${releaseBase}/${path}`;
         try {
             const got = await fetchBytes(url, timeouts?.stallMs, timeouts?.totalMs);
-            if (got.body) return got.body;
-            errors.push(`${got.status} ${url}`);
+            if (!got.body) {
+                errors.push(`${got.status} ${url}`);
+                continue;
+            }
+            if (expectedSha256) {
+                const actual = sha256(got.body);
+                if (actual !== expectedSha256) {
+                    errors.push(`sha256 mismatch (got ${actual}, ${got.body.length} bytes) ${url}`);
+                    continue;
+                }
+            }
+            // The bytes are digest-verified either way; the line only records
+            // that a third party served them.
+            if (prefix) console.log(`  via mirror ${new URL(prefix).host}`);
+            return got.body;
         } catch (e) {
             errors.push(`${e} ${url}`);
         }
@@ -198,7 +221,10 @@ export function warnSharedStableName(triples) {
  *    release's checksums file is not downloaded) — a third-party mirror can
  *    serve a substituted archive AND a matching checksums file, but not a
  *    digest baked into this repository.
- *  - `checksumsPath`: the release's checksums file, the fallback source. */
+ *  - `checksumsPath`: the release's checksums file, the fallback source.
+ *  Either way the digest gates EVERY download route's body (a route whose
+ *  200 fails it is skipped for the next), and the "verified" line prints only
+ *  once an accepted body exists. */
 export async function fetchSidecar({
     triple,
     archive,
@@ -228,9 +254,9 @@ export async function fetchSidecar({
         if (!expected) throw new Error(`${archive} missing from ${checksumsPath}`);
     }
 
-    const body = await fetchThroughMirrors(releaseBase, archive, mirrorEnv, mirrors, timeouts);
-    const actual = sha256(body);
-    if (actual !== expected) throw new Error(`sha256 mismatch for ${archive}`);
+    // `expected` rides into the route loop: every route's body is verified
+    // before it is accepted (see fetchThroughMirrors).
+    const body = await fetchThroughMirrors(releaseBase, archive, mirrorEnv, mirrors, timeouts, expected);
     console.log(`  verified sha256, ${(body.length / 1e6).toFixed(1)} MB`);
 
     const tmp = await mkdtemp(join(tmpdir(), `${tmpPrefix}-`));

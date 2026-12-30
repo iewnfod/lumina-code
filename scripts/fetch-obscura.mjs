@@ -24,7 +24,11 @@
 // asset digests). A bump MUST refresh both the version and the five digests.
 // With a pinned digest the release's checksums file is not consulted — a
 // mirror can substitute an archive and a matching checksums file, but not a
-// digest stored in this repository.
+// digest stored in this repository. Nothing else checks the five values
+// until a release build fetches each target: v0.11.1's two arm64 jobs failed
+// on a ONE-DIGIT transcription error here (digest char 44), while the other
+// four verified — so after recording digests, run `pnpm fetch:obscura --all`
+// once and compare every line against SHA256SUMS by script, never by eye.
 import {binariesDir, fetchSidecar, parseTriples, warnSharedStableName} from "./sidecar-fetch-lib.mjs";
 
 const OBSCURA_VERSION = "0.2.9";
@@ -40,7 +44,7 @@ const TRIPLE_TO_TARGET = {
 
 const PINNED_SHA256 = {
     "obscura-x86_64-linux.tar.gz": "c96b3997f6a9993b113d3f680d4c0799583dace51bc6329803b34d9ec9c71b25",
-    "obscura-aarch64-linux.tar.gz": "ef709abd0ebe8f1c777c8bf6b143420a9469a4982e3446f3eb626adcf029a527",
+    "obscura-aarch64-linux.tar.gz": "ef709abd0ebe8f1c777c8bf6b143420a9469a4982e3426f3eb626adcf029a527",
     "obscura-x86_64-macos.tar.gz": "0d5a69b6a6cdecb3632df354962fe539f51640b8e0b8f79476a9134ceab817ef",
     "obscura-aarch64-macos.tar.gz": "4b3dbc9326c935954c6e7f7f119d5e0919b7e9c8647e713f415b87bd036813ca",
     "obscura-x86_64-windows.zip": "3f0b770e5eee4aa2f3de8c0fff871cab47f5ec3c315312f7659b420acc9554e9",
