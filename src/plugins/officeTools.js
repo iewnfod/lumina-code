@@ -1198,6 +1198,29 @@ const readDocument = {
 // Host
 // ---------------------------------------------------------------------------
 
+/** Whether a tool result is a FAILURE value — the `{error: string}` the
+ *  executors in this file return when a call cannot be served. */
+export function isFailure(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value) && typeof value.error === "string";
+}
+
+/** THE FAILURE EXIT of every tool here — the same wrapper luminaTools.js
+ *  carries (plugin files cannot import each other): a returned `{error}` is
+ *  stored by the server (v2.0.11, measured) as the completed output
+ *  "undefined", the model seeing no reason; a THROWN Error is stored as the
+ *  tool's error with its message. The executors keep `{error}` as their
+ *  plain failure value and this turns it into the throw. */
+export function throwingFailures(definition) {
+  return {
+    ...definition,
+    execute: async (input, context) => {
+      const result = await definition.execute(input, context);
+      if (isFailure(result)) throw new Error(result.error);
+      return result;
+    },
+  };
+}
+
 /** The resident tools. write_document is added only when the vendored
  * engines load (an engine-less install still reads documents). */
 export default {
@@ -1208,7 +1231,7 @@ export default {
     const tools = [readDocument];
     if (engines) tools.push(makeWriteDocument(engines));
     await ctx.tool.transform((editor) => {
-      for (const t of tools) editor.add(t.tool(options, ctx));
+      for (const t of tools) editor.add(throwingFailures(t.tool(options, ctx)));
     });
   },
 };

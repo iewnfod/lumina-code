@@ -7,9 +7,11 @@
 // (../opencode/docstruct.ts — node strips its types) to prove the
 // sidecar the plugin writes is the sidecar the preview parses.
 import assert from "node:assert/strict";
+import {mkdtempSync, rmSync} from "node:fs";
 import {test} from "node:test";
+import {tmpdir} from "node:os";
 import path from "node:path";
-import {
+import officeTools, {
     blocksToMarkdown,
     buildDocxBytes,
     buildPptxBytes,
@@ -17,6 +19,7 @@ import {
     docxToMarkdown,
     imageBox,
     imageDimensions,
+    isFailure,
     pdfItemsToLines,
     pdfToMarkdown,
     pptxToMarkdown,
@@ -26,6 +29,7 @@ import {
     sidecarName,
     slidesToMarkdown,
     splitDocxBody,
+    throwingFailures,
     validateBlocks,
     validateSlides,
     WRITE_FORMATS,
@@ -439,4 +443,38 @@ test("pdfToMarkdown reports the failure modes as protocol errors", async () => {
     const cut = buildSimplePdf(["x"]).subarray(0, 40);
     const cutResult = await pdfToMarkdown(engine, cut);
     assert.ok(cutResult.error || cutResult.markdown);
+});
+
+// --- The failure exit (the same wrapper luminaTools.js carries) -----------
+
+test("a tool's failure value is thrown to the server, never returned as {error}", async () => {
+    assert.equal(isFailure({error: "nope"}), true);
+    assert.equal(isFailure({content: [{type: "text", text: "fine"}]}), false);
+    const ok = {content: [{type: "text", text: "done"}]};
+    assert.equal(await throwingFailures({execute: async () => ok}).execute({}, {}), ok);
+    await assert.rejects(throwingFailures({execute: async () => ({error: "the reason"})}).execute({}, {}), /^Error: the reason$/);
+});
+
+test("the registered read_document throws on a missing file — the model reads why", async () => {
+    // Through the plugin's real setup(): the tools it registers are the
+    // wrapped ones, so a server storing a returned `{error}` as
+    // "undefined" (v2.0.11, measured) never gets the chance.
+    const directory = mkdtempSync(path.join(tmpdir(), "lumina-office-failure-"));
+    try {
+        const registered = [];
+        await officeTools.setup({
+            options: {},
+            session: {get: async () => ({location: {directory}})},
+            tool: {transform: async (fn) => void fn({add: (definition) => registered.push(definition)})},
+        });
+        const readDocument = registered.find((definition) => definition.name === "read_document");
+        assert.ok(readDocument, "read_document is registered");
+        const missing = path.join(directory, "nope.docx");
+        await assert.rejects(readDocument.execute({path: missing}, {sessionID: "s1"}), /nope\.docx/);
+        // Without a session the tool cannot even name the directory — and
+        // that, too, is a readable reason rather than "undefined".
+        await assert.rejects(readDocument.execute({path: missing}, {}), /cannot resolve the working directory/);
+    } finally {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });

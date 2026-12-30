@@ -600,6 +600,135 @@ src/
 │                          #   offset, page height, the next offset to ask
 │                          #   for) and names a capped size or a `scrollTo`
 │                          #   that matched nothing — both only warn.
+│                          #   ANIMATION (2026-12): the engine records NO
+│                          #   video (verified on v0.2.9 — PNG/JPEG frames
+│                          #   only; the CDP screencast is activity-driven,
+│                          #   2 frames in 3 s for a page animating at 60
+│                          #   fps; `document.getAnimations()` is absent, so
+│                          #   an animation can neither be paused nor
+│                          #   seeked) and a model cannot watch one anyway,
+│                          #   so animation is read as FRAMES and NUMBERS.
+│                          #   Page time advances between screenshots (~60
+│                          #   rAF ticks per second on the live session),
+│                          #   and fidelity is split: transform / opacity
+│                          #   animations and script-driven changes
+│                          #   interpolate exactly, a CSS animation of a
+│                          #   LAYOUT property (left/top/width/…) does not —
+│                          #   it jumps from start to end value halfway. The
+│                          #   tool description and BROWSER_GUIDE say so.
+│                          #   `frames` (2–8) + `intervalMs` (100–2000):
+│                          #   framePlan caps the asks, each frame is
+│                          #   preceded by a page-clock read (the real
+│                          #   moments are reported, not the cadence), and
+│                          #   stitchFrames then stacks the frames into ONE
+│                          #   picture IN THIS PROCESS from their PNG bytes:
+│                          #   decodePng (8-bit truecolor with or without
+│                          #   alpha, non-interlaced, all five row filters;
+│                          #   node:zlib inflates, the container is
+│                          #   hand-rolled and the CRC is buildStoredZip's),
+│                          #   resizeRgba (an area mean), a 24 px label band
+│                          #   per frame drawn in a 5×7 bitmap face
+│                          #   ("frame 3/6 — 14424 ms" — never an overlay on
+│                          #   the frame; a model reads it back at 68 %),
+│                          #   encodePng (RGBA, rows unfiltered: adaptive
+│                          #   filtering measured 1–4 % smaller for 5–10×
+│                          #   the time). About 0.5 s for 6–8 real frames, and
+│                          #   no page call. THE SHEET USED TO BE THE
+│                          #   ENGINE'S (the live document rewritten with the
+│                          #   frames as data-URI <img>s, then captured) and
+│                          #   that HUNG, measured on v0.2.9: with a real
+│                          #   1280×720 frame in it the markup never finished
+│                          #   entering the document — document.write and
+│                          #   body.innerHTML alike, on a fresh process too,
+│                          #   while the same markup from a lighter frame
+│                          #   answered in 20 ms (a test session's two
+│                          #   filmstrip calls came back "undefined", the
+│                          #   failure exit's old shape — see below);
+│                          #   file:// navigation is "disabled for MCP"; and
+│                          #   the evaluate's timeoutMs did not end the call
+│                          #   either (44–162 s). filmstripPlan gives every
+│                          #   frame an equal share of the capture height
+│                          #   bound, its band unscaled: 8 × 720 → 488 px a
+│                          #   frame, 68 %, 868×4096, the last frame ending
+│                          #   ON the bound (rounding a shrunk frame up
+│                          #   instead cut the last frame's bottom 32 px —
+│                          #   the engine-rendered sheet had that too). A
+│                          #   sheet that cannot be built (a frame that is
+│                          #   not a readable PNG) falls back to the first
+│                          #   frame with the reason; `fullPage` and `frames`
+│                          #   refuse each other.
+│                          #   `sample: {selector, durationMs}` (100–5000):
+│                          #   SAMPLE_SCRIPT awaits, in the page, one
+│                          #   getBoundingClientRect + getComputedStyle per
+│                          #   animation frame for the duration. TWO ENGINE
+│                          #   FACTS it rests on (both measured): layout
+│                          #   boxes follow the live animation time on their
+│                          #   own, but computed styles do NOT move until
+│                          #   something invalidates the document's styles —
+│                          #   a pure CSS animation leaves opacity/transform
+│                          #   at their first-frame values through rAF, timers
+│                          #   and even screenshots — so every read is
+│                          #   preceded by a write to a namespaced custom
+│                          #   property on the root. It runs BEFORE the
+│                          #   frames (it waits real time; the frames then
+│                          #   show the page after the watched interval).
+│                          #   summarizeSample keeps raw samples out of the
+│                          #   context (300 frames would be tens of KB):
+│                          #   frame rate and the longest frame gap (stutter),
+│                          #   each of x/y/width/height/opacity as first →
+│                          #   last with range and largest step, the transform,
+│                          #   and x over time thinned to 16 points; numbers
+│                          #   are rounded to 3 decimals (11.800000000000011).
+│                          #   A sample that gives nothing only warns. All
+│                          #   halves node-tested (the page scripts against
+│                          #   fake DOMs, runCapture with scripted calls and
+│                          #   an injected no-op sleep; the PNG codec
+│                          #   against files ImageMagick wrote and ffmpeg
+│                          #   read back).
+│                          #   THE FAILURE EXIT (2026-12): every executor
+│                          #   keeps returning `{error: reason}` as its
+│                          #   plain failure value, and throwingFailures —
+│                          #   the ONE exit, applied where setup registers
+│                          #   the tools — throws it instead. Measured on
+│                          #   v2.0.11 with probe tools: a RETURNED
+│                          #   `{error}` is stored as the completed output
+│                          #   "undefined" (the model sees no reason and
+│                          #   guesses — a test session read two failed
+│                          #   filmstrip calls as "this parameter has no
+│                          #   output"); a THROWN Error is stored as the
+│                          #   tool's error with its message. All 33 return
+│                          #   sites of this file (and officeTools.js's 24,
+│                          #   the same wrapper — plugin files cannot import
+│                          #   each other) were unreadable to the model
+│                          #   until then. CAPTURE DEADLINE: the host's 45 s
+│                          #   is one capture's; run(…, extraMs) widens it
+│                          #   by what a call adds — (frames−1) × (interval
+│                          #   + 6 s per frame) + the sample's duration
+│                          #   (measured: 8 frames of a slow-loading page
+│                          #   overshot the 45 s) — and a timeout's message
+│                          #   names the ask and how to retry. `script`
+│                          #   may be a bare function: a model hands
+│                          #   `async () => {…}` instead of a call, the
+│                          #   engine evaluates it to a function and echoes
+│                          #   its source — nothing runs (live-observed
+│                          #   twice in one test session);
+│                          #   callBareFunction detects a script that IS a
+│                          #   function expression (bracket-matched past
+│                          #   strings and comments; an IIFE, a declaration
+│                          #   + its call, or any statement is left alone)
+│                          #   and calls it. A script's result is cut at
+│                          #   2000 characters (was 500) with a note saying
+│                          #   how to read more. THE ENGINE IS NOT CHROMIUM,
+│                          #   and the guide + the tool description say so
+│                          #   (a test session spent a dozen steps
+│                          #   diagnosing the page for what was the engine's):
+│                          #   no WebGL (a page waiting for a WebGL first
+│                          #   frame stays on its loading cover), no
+│                          #   document.getAnimations(), no performance paint
+│                          #   entries, an empty document.fonts, `clip-path`
+│                          #   and some newer CSS not applied, only
+│                          #   transform/opacity animations interpolating —
+│                          #   "suspect the engine first and say so".
 │                          #   The result is a markdown summary plus the
 │                          #   picture INLINE as a `{type:"file", uri: data:…}`
 │                          #   part (the server's Tool.FileContent shape —
@@ -707,6 +836,14 @@ src/
 │                          #   width-capped at 560px (imageBox); the
 │                          #   docx default font pair is Calibri +
 │                          #   Microsoft YaHei (Word/WPS both ship it).
+│                          #   THE FAILURE EXIT (2026-12): both tools are
+│                          #   registered through throwingFailures, the
+│                          #   wrapper luminaTools.js describes — the
+│                          #   server (v2.0.11) stores a plugin tool's
+│                          #   RETURNED `{error}` as the output "undefined"
+│                          #   and only a THROWN Error reaches the model
+│                          #   with its reason; the 24 `{error}` returns
+│                          #   here were unreadable to it before.
 │   └── officeToolsVendor/ #   GENERATED by scripts/build-plugin-vendor.mjs
 │                          #   (pnpm gen:office-vendor; committed — the
 │                          #   gen:icons doctrine; CI never rebuilds).

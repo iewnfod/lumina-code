@@ -10,10 +10,12 @@ import {mkdir, symlink, writeFile} from "node:fs/promises";
 import path from "node:path";
 import {test} from "node:test";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import luminaToolsPlugin, {
     anchorComment,
     BROWSER_GUIDE,
     buildStoredZip,
+    callBareFunction,
     captureViewport,
     childEnvFor,
     claimGate,
@@ -27,15 +29,22 @@ import luminaToolsPlugin, {
     createBrowserHost,
     createLineSplitter,
     customSystemPrompt,
+    decodePng,
     describeNavError,
     DIAGRAM_GUIDE,
     documentReadCorrection,
     documentToolHintFor,
     DOCUMENT_TOOL_HINT,
+    encodePng,
     errorFingerprint,
+    framePlan,
+    filmstripPlan,
     fullPageViewport,
     gateIsCurrent,
+    hostFacade,
+    isFailure,
     historyFileName,
+    parseSampleResult,
     parseScrollResult,
     parseToolResult,
     planDirName,
@@ -44,15 +53,26 @@ import luminaToolsPlugin, {
     planStateFromEntries,
     pruneScreenshots,
     renderStallWarning,
+    resizeRgba,
     resolveModelInputCapabilities,
     runCapture,
+    SAMPLE_SCRIPT,
+    sampleExpression,
+    SHEET_GLYPHS,
+    SHEET_LABEL,
+    samplePlan,
     screenshotFileName,
+    sheetLabelText,
+    scriptResultText,
     scrollExpression,
     scanFontFiles,
     selectFontFiles,
     stageFontDir,
+    stitchFrames,
     stripAnsi,
+    summarizeSample,
     systemFontDirs,
+    throwingFailures,
     viewportCaps,
 } from "./luminaTools.js";
 
@@ -1375,15 +1395,23 @@ test("composeCaptureSummary says which window of the page the capture is", () =>
  *  records the calls in order. */
 function scriptedCall(replies) {
     const calls = [];
+    let clock = 0;
     const call = async (method, params) => {
         assert.equal(method, "tools/call");
         calls.push([params.name, params.arguments]);
         let reply = replies[params.name];
-        // browser_evaluate serves three masters: the user's script, the
-        // metadata read and the scroll script (told apart by expression).
+        // browser_evaluate serves the user's script, the metadata read, the
+        // scroll script, the sample script and the page-clock read — told
+        // apart by the expression.
         if (params.name === "browser_evaluate") {
-            if (params.arguments.expression.includes("document.title")) reply = replies.meta ?? reply;
-            else if (params.arguments.expression.includes("const raw =")) reply = replies.scroll ?? "not json";
+            const expression = params.arguments.expression;
+            if (expression.includes("document.title")) reply = replies.meta ?? reply;
+            else if (expression.includes("const raw =")) reply = replies.scroll ?? "not json";
+            else if (expression.includes("const [want, duration] =")) {
+                reply = replies.sample ?? '{"ok":false,"reason":"no element matches it"}';
+            } else if (expression === "Math.round(performance.now())") {
+                reply = {content: [{type: "text", text: String((clock += 500))}]};
+            }
         }
         assert.notEqual(reply, undefined, `unexpected call ${params.name}`);
         const value = typeof reply === "function" ? reply(params.arguments) : reply;
@@ -1428,14 +1456,15 @@ test("runCapture: navigate → script → wait → metadata → screenshot", asy
     assert.equal(captured.scroll, null);
     assert.deepEqual(captured.capped, []);
     assert.deepEqual(captured.image, {mime: "image/png", base64: "AAAA"});
-    // The metadata read comes after the optional steps and before the
-    // screenshot: the screenshot call applies the requested size, so only
-    // then do the page's numbers describe the picture that was taken.
+    // The metadata read comes after the optional steps, a page-clock read
+    // right before the screenshot (its moment is reported), and the
+    // screenshot last: it applies the requested size, so only then do the
+    // page's numbers describe the picture that was taken.
     assert.deepEqual(
         calls.map(([name]) => name),
-        ["browser_navigate", "browser_evaluate", "browser_wait_for", "browser_evaluate", "browser_screenshot"],
+        ["browser_navigate", "browser_evaluate", "browser_wait_for", "browser_evaluate", "browser_evaluate", "browser_screenshot"],
     );
-    assert.deepEqual(calls[4][1], {width: 1280, height: 720});
+    assert.deepEqual(calls[5][1], {width: 1280, height: 720});
 });
 
 test("runCapture scrolls after the metadata read and reports where it landed", async () => {
@@ -1452,7 +1481,7 @@ test("runCapture scrolls after the metadata read and reports where it landed", a
     // layout), before the screenshot.
     assert.deepEqual(
         calls.map(([name]) => name),
-        ["browser_navigate", "browser_evaluate", "browser_evaluate", "browser_screenshot"],
+        ["browser_navigate", "browser_evaluate", "browser_evaluate", "browser_evaluate", "browser_screenshot"],
     );
     assert.ok(calls[2][1].expression.includes('const raw = "#History";'));
     assert.deepEqual(captured.meta, {title: "Example Domain", url: "https://example.com/", pageHeight: 800, width: 1280, height: 720});
@@ -1575,7 +1604,7 @@ test("runCapture skips the optional steps and only warns when they fail", async 
     assert.equal((await runCapture(plain.call, {url: "https://example.com/", width: 1, height: 1})).ok, true);
     assert.deepEqual(
         plain.calls.map(([name]) => name),
-        ["browser_navigate", "browser_evaluate", "browser_screenshot"],
+        ["browser_navigate", "browser_evaluate", "browser_evaluate", "browser_screenshot"],
     );
 });
 
@@ -1814,4 +1843,760 @@ test("scanFontFiles and stageFontDir work against a real directory", async () =>
     } finally {
         fs.rmSync(root, {recursive: true, force: true});
     }
+});
+
+// --- Animation — a filmstrip of frames, and numbers over time ---------------
+
+test("framePlan: one frame unless asked for more; an out-of-range ask is capped and said so", () => {
+    assert.deepEqual(framePlan({}), {count: 1, intervalMs: 500, capped: []});
+    // Below the minimum is a plain capture: the interval means nothing and is not capped.
+    assert.deepEqual(framePlan({frames: 1, intervalMs: 5000}), {count: 1, intervalMs: 500, capped: []});
+    assert.deepEqual(framePlan({frames: "3"}), {count: 3, intervalMs: 500, capped: []});
+    assert.deepEqual(framePlan({frames: 4, intervalMs: 250}), {count: 4, intervalMs: 250, capped: []});
+    assert.deepEqual(framePlan({frames: 20, intervalMs: 5000}), {
+        count: 8,
+        intervalMs: 2000,
+        capped: ["frames was capped at 8", "intervalMs was set to 2000"],
+    });
+    assert.deepEqual(framePlan({frames: 3, intervalMs: 10}), {count: 3, intervalMs: 100, capped: ["intervalMs was set to 100"]});
+    assert.deepEqual(framePlan({frames: 3, intervalMs: "soon"}), {count: 3, intervalMs: 500, capped: []});
+});
+
+test("filmstripPlan keeps the sheet under the capture height bound by shrinking every frame alike", () => {
+    const frame = {width: 1280, height: 720};
+    // Four frames fit at full size: 4 × (720 + a 24 px label band).
+    assert.deepEqual(filmstripPlan(4, frame), {width: 1280, height: 2976, frameWidth: 1280, frameHeight: 720, scale: 1});
+    // Eight do not: every frame is shown at the same scale, and the sheet
+    // lands on the bound.
+    const eight = filmstripPlan(8, frame);
+    assert.equal(eight.height, 4096);
+    // 512 px is a frame's share of the bound; 24 of them are its band and
+    // 488 the frame, shown at 68 %. The sheet is exactly as tall as its
+    // frames: the last one ends ON the bound instead of under it.
+    assert.deepEqual([eight.frameHeight, eight.frameWidth, eight.width], [488, 868, 868]);
+    assert.equal(eight.scale, 488 / 720);
+    assert.equal(eight.frameHeight, Math.round(720 * eight.scale));
+    // Six frames shrink (6 × 744 > 4096); five do not.
+    const six = filmstripPlan(6, frame);
+    assert.deepEqual([six.height, six.frameHeight], [4092, 658]);
+    assert.equal(filmstripPlan(5, frame).scale, 1);
+    // Whatever is asked, the sheet never exceeds the height bound, no frame
+    // is cut, and the frames keep their proportions.
+    for (const [count, width, height] of [[8, 3840, 2160], [2, 3840, 2160], [8, 320, 240], [3, 1920, 4096], [7, 100, 4096]]) {
+        const plan = filmstripPlan(count, {width, height});
+        assert.ok(plan.height <= 4096, `${count} × ${width}×${height}`);
+        assert.ok(plan.width <= width);
+        assert.equal(plan.height, count * (plan.frameHeight + 24));
+        assert.ok(Math.abs(plan.frameWidth / plan.frameHeight - width / height) < 0.01, `${count} × ${width}×${height}: proportions`);
+    }
+});
+
+/** A PNG writer for the decode tests that chooses every row's filter —
+ *  encodePng only ever writes filter 0, so this is how the other four (and
+ *  a bogus one) reach decodePng. `filters[y]` is row y's filter; `extra`
+ *  overrides what the header claims, or writes fewer rows than it
+ *  promises. The forward filters here are the inverses of decodePng's. */
+function pngWithFilters({width, height, rgba}, channels, filters, extra = {}) {
+    const rows = extra.rows ?? height;
+    const source = Buffer.alloc(width * rows * channels);
+    for (let p = 0; p < width * rows; p++) {
+        for (let c = 0; c < channels; c++) source[p * channels + c] = rgba[p * 4 + c];
+    }
+    const stride = width * channels;
+    const raw = Buffer.alloc((stride + 1) * rows);
+    for (let y = 0; y < rows; y++) {
+        const filter = filters[y % filters.length];
+        raw[y * (stride + 1)] = filter;
+        for (let i = 0; i < stride; i++) {
+            const at = y * stride + i;
+            const left = i >= channels ? source[at - channels] : 0;
+            const up = y > 0 ? source[at - stride] : 0;
+            const corner = y > 0 && i >= channels ? source[at - stride - channels] : 0;
+            const p = left + up - corner;
+            const pa = Math.abs(p - left);
+            const pb = Math.abs(p - up);
+            const pc = Math.abs(p - corner);
+            const paeth = pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
+            raw[y * (stride + 1) + 1 + i] = (source[at] - [0, left, up, (left + up) >> 1, paeth][filter]) & 255;
+        }
+    }
+    const crc = (bytes) => {
+        let c = 0xffffffff;
+        for (const byte of bytes) c = CRC_FOR_TESTS[(c ^ byte) & 0xff] ^ (c >>> 8);
+        return (c ^ 0xffffffff) >>> 0;
+    };
+    const chunk = (type, body) => {
+        const out = Buffer.alloc(body.length + 12);
+        out.writeUInt32BE(body.length, 0);
+        out.write(type, 4, "latin1");
+        body.copy(out, 8);
+        out.writeUInt32BE(crc(out.subarray(4, 8 + body.length)), 8 + body.length);
+        return out;
+    };
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(width, 0);
+    header.writeUInt32BE(height, 4);
+    header[8] = extra.depth ?? 8;
+    header[9] = extra.colorType ?? (channels === 4 ? 6 : 2);
+    header[12] = extra.interlace ?? 0;
+    const idat = extra.corrupt ? Buffer.from("not a deflate stream") : zlib.deflateSync(raw);
+    return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", header),
+        chunk(extra.chunkType ?? "IDAT", idat),
+        chunk("IEND", Buffer.alloc(0)),
+    ]);
+}
+const CRC_FOR_TESTS = (() => {
+    const table = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        table[n] = c >>> 0;
+    }
+    return table;
+})();
+
+const pixel = (image, x, y) => [...image.rgba.subarray((y * image.width + x) * 4, (y * image.width + x) * 4 + 4)];
+/** A solid-color image. */
+function solid(width, height, [red, green, blue, alpha = 255]) {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let p = 0; p < width * height; p++) rgba.set([red, green, blue, alpha], p * 4);
+    return {width, height, rgba};
+}
+/** A 4×3 picture with values all over the range — every filter has real work. */
+const NOISY = {
+    width: 4,
+    height: 3,
+    rgba: Uint8Array.from([
+        250, 3, 128, 255, 7, 200, 9, 180, 64, 65, 66, 0, 255, 255, 0, 90,
+        1, 2, 3, 4, 200, 100, 50, 25, 0, 0, 0, 255, 90, 90, 90, 90,
+        17, 34, 51, 68, 240, 1, 250, 2, 99, 98, 97, 96, 3, 141, 59, 26,
+    ]),
+};
+/** The same 6×5 picture written by ImageMagick (not by encodePng): 8-bit
+ *  truecolor with and without alpha, rows filtered Sub/Paeth/Paeth/Paeth/
+ *  Sub, plus cHRM/bKGD/tIME/tEXt chunks a decoder must step over — and, at
+ *  16 bits, a file to refuse. Its pixels are read back with ffmpeg's
+ *  decoder (libavcodec: independent of encodePng and of ImageMagick), one
+ *  row per array; the two 8-bit files carry the same colors.
+ */
+const IM_PNG = {
+    rgba: "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAFCAYAAABmWJ3mAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAHdElNRQfqDBMDGSknowgZAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEyLTE5VDAzOjI1OjQxKzAwOjAwFNHfXQAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMi0xOVQwMzoyNTo0MSswMDowMGWMZ+EAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTItMTlUMDM6MjU6NDErMDA6MDAymUY+AAAASUlEQVQI123NoRGAMBTA0Ne7PwyeAWAUxmAEVsAxSlEoPCOAY4NiqGtcLiKpsGoQ2QiW7ephnroTYv/D4wXVIxvA7QDVE6X5+AA0+A/HXBcIUAAAAABJRU5ErkJggg==",
+    rgb: "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAFCAIAAADpOgqxAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAHdElNRQfqDBMDGSknowgZAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEyLTE5VDAzOjI1OjQxKzAwOjAwFNHfXQAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMi0xOVQwMzoyNTo0MSswMDowMGWMZ+EAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTItMTlUMDM6MjU6NDErMDA6MDAymUY+AAAAQElEQVQI113MMRWAIBRA0cs5P4wtIIoxjGAMouBkBSPoRgMc2HjTnV4a1qIpOOuDY98Ql4JPx3Q0Ga8b04n19gOu/A2V21aY5gAAAABJRU5ErkJggg==",
+    rgba16: "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAFEAYAAAA2yEGlAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRP///////wlY99wAAAAHdElNRQfqDBMDGQRifFRsAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEyLTE5VDAzOjI1OjA0KzAwOjAwwqP+AAAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMi0xOVQwMzoyNTowNCswMDowMLP+RrwAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTItMTlUMDM6MjU6MDQrMDA6MDDk62djAAAAW0lEQVQI12P8/5+BgYFh5kwGIgHLAQYGBgckgY5lCyquPzJOg/ErohI6NOXOzoJrOMiIquHFEQaG948QfHR5lgMMDAz2/5E0yDEwHF+G4KPLMzIwMDD8/0+8HwBR4Btfkqx/wQAAAABJRU5ErkJggg==",
+    pixels: [
+        [255, 0, 0, 153, 255, 0, 0, 153, 255, 0, 0, 153, 255, 0, 0, 153, 255, 0, 0, 153, 255, 0, 0, 153],
+        [191, 0, 64, 153, 191, 0, 64, 153, 71, 160, 24, 204, 71, 160, 24, 204, 191, 0, 64, 153, 191, 0, 64, 153],
+        [128, 0, 128, 153, 128, 0, 128, 153, 48, 160, 48, 204, 48, 160, 48, 204, 128, 0, 128, 153, 128, 0, 128, 153],
+        [64, 0, 191, 153, 64, 0, 191, 153, 24, 160, 71, 204, 24, 160, 71, 204, 64, 0, 191, 153, 64, 0, 191, 153],
+        [0, 0, 255, 153, 0, 0, 255, 153, 0, 0, 255, 153, 0, 0, 255, 153, 0, 0, 255, 153, 0, 0, 255, 153],
+    ],
+};
+/** A solid-color PNG as the engine returns one in a tool result. */
+const pngResult = (image) => ({content: [{type: "image", data: Buffer.from(encodePng(image, zlib)).toString("base64"), mimeType: "image/png"}]});
+
+test("encodePng writes an 8-bit RGBA PNG and decodePng reads it back", () => {
+    const png = Buffer.from(encodePng(NOISY, zlib));
+    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    // signature · length · "IHDR", then the size, 8 bits, RGBA, no interlace.
+    assert.equal(png.readUInt32BE(8), 13);
+    assert.equal(png.toString("latin1", 12, 16), "IHDR");
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [4, 3]);
+    assert.deepEqual([...png.subarray(24, 29)], [8, 6, 0, 0, 0]);
+    assert.equal(png.toString("latin1", png.length - 8, png.length - 4), "IEND");
+    // signature · IHDR chunk · length · "IDAT" · the compressed rows.
+    const idatLength = png.readUInt32BE(33);
+    assert.equal(png.toString("latin1", 37, 41), "IDAT");
+    const raw = zlib.inflateSync(png.subarray(41, 41 + idatLength));
+    assert.equal(raw.length, (4 * 4 + 1) * 3);
+    // Every row is stored unfiltered.
+    assert.deepEqual([raw[0], raw[17], raw[34]], [0, 0, 0]);
+    const back = decodePng(png, zlib);
+    assert.deepEqual([back.width, back.height], [4, 3]);
+    assert.deepEqual([...back.rgba], [...NOISY.rgba]);
+});
+
+test("decodePng reads a file it did not write: truecolor with and without alpha, other chunks stepped over", () => {
+    const expected = IM_PNG.pixels.flat();
+    const withAlpha = decodePng(Buffer.from(IM_PNG.rgba, "base64"), zlib);
+    assert.deepEqual([withAlpha.width, withAlpha.height], [6, 5]);
+    assert.deepEqual([...withAlpha.rgba], expected);
+    // No alpha channel: every pixel reads opaque, the colors are the same.
+    const opaque = decodePng(Buffer.from(IM_PNG.rgb, "base64"), zlib);
+    assert.deepEqual([...opaque.rgba], expected.map((value, index) => (index % 4 === 3 ? 255 : value)));
+});
+
+test("decodePng undoes all five row filters", () => {
+    for (const rotation of [[0], [1], [2], [3], [4], [4, 1, 3, 0, 2]]) {
+        const back = decodePng(pngWithFilters(NOISY, 4, rotation), zlib);
+        assert.deepEqual([...back.rgba], [...NOISY.rgba], rotation.join(","));
+    }
+    // … in a three-channel file as well.
+    const back = decodePng(pngWithFilters(NOISY, 3, [2, 4, 1]), zlib);
+    assert.deepEqual([...back.rgba], [...NOISY.rgba].map((value, index) => (index % 4 === 3 ? 255 : value)));
+});
+
+test("decodePng refuses what it does not read, by name", () => {
+    const refuse = (bytes, reason) =>
+        assert.throws(
+            () => decodePng(bytes, zlib),
+            (error) => (assert.match(error.message, reason), true),
+            reason,
+        );
+    // The placeholder the scripted callers return for "a picture".
+    refuse(Buffer.from("AAAA", "base64"), /not a PNG/);
+    refuse(new Uint8Array(0), /not a PNG/);
+    refuse(pngWithFilters(NOISY, 4, [0], {depth: 16}), /16-bit depth/);
+    refuse(Buffer.from(IM_PNG.rgba16, "base64"), /16-bit depth/);
+    refuse(pngWithFilters(NOISY, 4, [0], {colorType: 3}), /color type 3/);
+    refuse(pngWithFilters(NOISY, 4, [0], {interlace: 1}), /interlaced/);
+    refuse(pngWithFilters(NOISY, 4, [5]), /row filter 5/);
+    // A header promising more rows than the pixel data holds.
+    refuse(pngWithFilters(NOISY, 4, [0], {rows: 2}), /truncated pixel data/);
+    refuse(pngWithFilters(NOISY, 4, [0], {chunkType: "zDAT"}), /no IDAT/);
+    refuse(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), /no usable IHDR/);
+    // Compressed data that is not a deflate stream is zlib's own error —
+    // still an Error the caller can name.
+    assert.throws(() => decodePng(pngWithFilters(NOISY, 4, [0], {corrupt: true}), zlib));
+});
+
+test("resizeRgba keeps a same-size image and averages the pixels a destination pixel covers", () => {
+    const quad = solid(2, 2, [0, 0, 0]);
+    quad.rgba.set([100, 0, 0, 255], 4);
+    quad.rgba.set([0, 100, 0, 255], 8);
+    quad.rgba.set([100, 100, 0, 255], 12);
+    // The identity returns the same object — no copy for the common case.
+    assert.equal(resizeRgba(quad, 2, 2), quad);
+    assert.deepEqual(pixel(resizeRgba(quad, 1, 1), 0, 0), [50, 50, 0, 255]);
+    // Columns only: each half is the mean of its two pixels.
+    const halves = resizeRgba(quad, 1, 2);
+    assert.deepEqual([pixel(halves, 0, 0), pixel(halves, 0, 1)], [[50, 0, 0, 255], [50, 100, 0, 255]]);
+    // A non-integral ratio (the real case is 1280 → 868): the size is what
+    // was asked and every value stays inside its sources' range.
+    const shrunk = resizeRgba(NOISY, 3, 2);
+    assert.deepEqual([shrunk.width, shrunk.height], [3, 2]);
+    assert.equal(shrunk.rgba.length, 3 * 2 * 4);
+    // The top-left destination pixel covers the top-left FOUR source pixels:
+    // 4 → 3 columns and 3 → 2 rows both start a new source pixel inside it.
+    assert.deepEqual(pixel(shrunk, 0, 0), [115, 76, 48, 116]);
+    assert.ok(shrunk.rgba.every((value) => value >= 0 && value <= 255));
+});
+
+test("every character a label can contain has a glyph", () => {
+    assert.deepEqual(
+        [sheetLabelText(0, 2, "?"), sheetLabelText(7, 8, 123456), sheetLabelText(0, 1, 0)],
+        ["frame 1/2 — ? ms", "frame 8/8 — 123456 ms", "frame 1/1 — 0 ms"],
+    );
+    for (const label of [sheetLabelText(0, 2, "?"), sheetLabelText(7, 8, 123456), sheetLabelText(0, 1, 0)]) {
+        for (const character of label) assert.ok(character in SHEET_GLYPHS, JSON.stringify(character));
+    }
+    assert.equal(SHEET_LABEL.height, 24);
+});
+
+test("stitchFrames stacks frames under label bands, laid out from the frames' own size", () => {
+    const colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    const frames = colors.map((color) => Buffer.from(encodePng(solid(300, 5, color), zlib)));
+    const {image, layout} = stitchFrames({frames, times: [41, 588, "?"], zlib});
+    assert.deepEqual(layout, filmstripPlan(3, {width: 300, height: 5}));
+    assert.deepEqual([image.width, image.height], [300, (5 + SHEET_LABEL.height) * 3]);
+    assert.equal(image.rgba.length, image.width * image.height * 4);
+    colors.forEach((color, index) => {
+        const top = index * (5 + SHEET_LABEL.height);
+        // The frame is its own color, whole.
+        for (let y = 0; y < 5; y++) for (let x = 0; x < 300; x += 37) assert.deepEqual(pixel(image, x, top + SHEET_LABEL.height + y), color);
+        // The band is the label background with the text's white in it — and
+        // nothing else.
+        const band = [];
+        for (let y = 0; y < SHEET_LABEL.height; y++) for (let x = 0; x < 300; x++) band.push(pixel(image, x, top + y).join(","));
+        const background = [...SHEET_LABEL.background, 255].join(",");
+        const foreground = [...SHEET_LABEL.foreground, 255].join(",");
+        assert.ok(band.every((value) => value === background || value === foreground), `band ${index}`);
+        assert.ok(band.includes(foreground), `band ${index} has text`);
+        // Text starts at the band's padding and sits inside it.
+        assert.deepEqual(pixel(image, SHEET_LABEL.padding - 1, top + 5), [...SHEET_LABEL.background, 255]);
+    });
+});
+
+test("stitchFrames shrinks every frame alike when the stack is too tall", () => {
+    const color = [10, 200, 30, 255];
+    const frames = Array.from({length: 8}, () => Buffer.from(encodePng(solid(6, 600, color), zlib)));
+    const {image, layout} = stitchFrames({frames, times: Array(8).fill(0), zlib});
+    assert.ok(layout.scale < 1);
+    assert.equal(image.height, 4096);
+    assert.equal(image.height, layout.height);
+    assert.equal(image.rgba.length, image.width * image.height * 4);
+    // A solid frame resamples to itself.
+    assert.deepEqual(pixel(image, 0, SHEET_LABEL.height), color);
+    assert.deepEqual(pixel(image, image.width - 1, image.height - 1), color);
+    // Eight bands, one above every frame.
+    assert.deepEqual(pixel(image, 0, 7 * (layout.frameHeight + SHEET_LABEL.height)), [...SHEET_LABEL.background, 255]);
+    // … and the last frame's last row is the frame, not the bound cutting it.
+    assert.deepEqual(pixel(image, 0, image.height - 1), color);
+});
+
+test("stitchFrames shows a frame of another size at the first frame's size, and refuses an empty strip", () => {
+    const blue = [0, 0, 255, 255];
+    const mixed = stitchFrames({frames: [encodePng(solid(4, 4, [255, 0, 0, 255]), zlib), encodePng(solid(8, 8, blue), zlib)], times: [0, 1], zlib});
+    assert.deepEqual([mixed.image.width, mixed.image.height], [4, (4 + SHEET_LABEL.height) * 2]);
+    // The second frame's last row: band, frame, band, frame.
+    assert.deepEqual(pixel(mixed.image, 3, (4 + SHEET_LABEL.height) + SHEET_LABEL.height + 3), blue);
+    assert.throws(() => stitchFrames({frames: [], times: [], zlib}), /no frames to stack/);
+});
+
+test("samplePlan: null without a selector; the duration defaults and is capped", () => {
+    assert.equal(samplePlan(undefined), null);
+    assert.equal(samplePlan("#box"), null);
+    assert.equal(samplePlan({}), null);
+    assert.equal(samplePlan({selector: "   "}), null);
+    assert.deepEqual(samplePlan({selector: " #box "}), {selector: "#box", durationMs: 800});
+    assert.deepEqual(samplePlan({selector: "#box", durationMs: 50}), {selector: "#box", durationMs: 100});
+    assert.deepEqual(samplePlan({selector: "#box", durationMs: 99999}), {selector: "#box", durationMs: 5000});
+    assert.deepEqual(samplePlan({selector: "#box", durationMs: "a while"}), {selector: "#box", durationMs: 800});
+});
+
+test("sampleExpression and parseSampleResult pass the plan in and the numbers out", () => {
+    const expression = sampleExpression("#box", 400);
+    assert.ok(expression.startsWith('new Promise((resolve) => {\n  const [want, duration] = ["#box",400];'));
+    // A selector that happens to contain the placeholder is left alone: only
+    // the script's own (first) occurrence is substituted.
+    assert.ok(sampleExpression("__ARGS__", 400).includes('["__ARGS__",400]'));
+    // A selector carrying a replace pattern (`$&`, `$'`, `$$`) reaches the
+    // page verbatim — a replacement STRING would have expanded it.
+    for (const tricky of ['a[href="$&x"]', "a[href=\"$'x\"]", 'a[href="$$x"]', '[data-i="$1"]']) {
+        assert.ok(sampleExpression(tricky, 400).includes(JSON.stringify([tricky, 400])), tricky);
+    }
+    assert.equal(parseSampleResult({ok: true, text: '{"ok":true,"duration":400,"samples":[]}' }).ok, true);
+    assert.deepEqual(parseSampleResult({ok: true, text: '{"ok":false,"reason":"no element matches #x"}'}), {
+        ok: false,
+        reason: "no element matches #x",
+    });
+    assert.deepEqual(parseSampleResult({ok: true, text: "Error: boom"}), {ok: false});
+    assert.deepEqual(parseSampleResult({ok: false, text: "Error: boom"}), {ok: false});
+    assert.deepEqual(parseSampleResult(undefined), {ok: false});
+});
+
+/** Frames of a filmstrip never really wait in tests. */
+const noWait = {sleep: async () => {}};
+
+/** Samples of an element that moved from x=0 to x=100 in eleven frames. */
+const movingSamples = (overrides = {}) =>
+    Array.from({length: 11}, (_, i) => ({
+        t: i * 10,
+        x: i * 10,
+        y: 5,
+        w: 20,
+        h: 20,
+        opacity: 1,
+        transform: "none",
+        ...overrides,
+    }));
+
+test("summarizeSample: frame rate, every channel's range and step, the transform, and x over time", () => {
+    const lines = summarizeSample({ok: true, duration: 100, samples: movingSamples()});
+    assert.deepEqual(lines, [
+        "Sampled for 100 ms — 11 frames (about 110 per second, longest gap between frames 10 ms).",
+        "x: 0 → 100 (min 0, max 100, largest step between frames 10); y: 5 (unchanged); width: 20 (unchanged); " +
+            "height: 20 (unchanged); opacity: 1 (unchanged).",
+        "transform: none (unchanged).",
+        "x by time (value@ms): 0@0, 10@10, 20@20, 30@30, 40@40, 50@50, 60@60, 70@70, 80@80, 90@90, 100@100.",
+    ]);
+});
+
+test("summarizeSample: the longest frame gap, a moving opacity and transform, tidy numbers, a thinned timeline", () => {
+    const samples = movingSamples().map((point, i) => ({
+        ...point,
+        t: i * 10 + (i >= 5 ? 60 : 0),
+        opacity: 1 - i * 0.0184321,
+        transform: `matrix(1, 0, 0, 1, ${i * 10.0625}, 0)`,
+        x: i * 11.800000000000011,
+    }));
+    const lines = summarizeSample({ok: true, duration: 160, samples});
+    assert.equal(lines[0], "Sampled for 160 ms — 11 frames (about 69 per second, longest gap between frames 70 ms).");
+    assert.equal(
+        lines[1],
+        "x: 0 → 118 (min 0, max 118, largest step between frames 11.8); y: 5 (unchanged); width: 20 (unchanged); " +
+            "height: 20 (unchanged); opacity: 1 → 0.816 (min 0.816, max 1, largest step between frames 0.018).",
+    );
+    assert.equal(lines[2], "transform: matrix(1, 0, 0, 1, 0, 0) → matrix(1, 0, 0, 1, 100.63, 0) (11 distinct values).");
+    // The x timeline carries the sample times, the mid-run stall included.
+    assert.ok(lines[3].startsWith("x by time (value@ms): 0@0, 11.8@10, 23.6@20, "));
+});
+
+test("summarizeSample thins a long timeline to its point budget, keeping both ends", () => {
+    const samples = Array.from({length: 61}, (_, i) => ({t: i * 16, x: i, y: 0, w: 1, h: 1, opacity: 1, transform: "none"}));
+    const lines = summarizeSample({ok: true, duration: 960, samples});
+    const points = [...lines[3].matchAll(/(\d+)@(\d+)/g)].map((m) => Number(m[2]));
+    assert.ok(points.length <= 16);
+    assert.equal(points[0], 0);
+    assert.equal(points[points.length - 1], 960);
+    // Fewer points than the budget: nothing is dropped.
+    const kept = summarizeSample({ok: true, duration: 100, samples: movingSamples()})[3];
+    assert.equal([...kept.matchAll(/\d+@\d+/g)].length, 11);
+});
+
+test("summarizeSample returns null for a sample that did not happen", () => {
+    assert.equal(summarizeSample({ok: false}), null);
+    assert.equal(summarizeSample({ok: true, duration: 0, samples: []}), null);
+    assert.equal(summarizeSample(undefined), null);
+});
+
+/** The smallest page the sample script talks to: an element whose rect and
+ *  computed style a test drives, a rAF that ticks 16 ms of page time each
+ *  call, and a root whose style records every write. */
+function fakeSamplePage({found = true, valid = true, frames = 25, step = (i) => ({x: i * 4, opacity: 1}), invalid = "[["} = {}) {
+    const writes = [];
+    const reads = [];
+    let now = 0;
+    const element = {
+        getBoundingClientRect: () => {
+            const {x, opacity} = step(reads.length);
+            reads.push({x, opacity});
+            return {left: x, top: 5, width: 20, height: 20};
+        },
+    };
+    const context = {
+        performance: {now: () => now},
+        requestAnimationFrame: (callback) => {
+            if (reads.length >= frames) return;
+            now += 16;
+            callback();
+        },
+        getComputedStyle: () => ({opacity: String(step(reads.length - 1).opacity), transform: "none"}),
+        document: {
+            documentElement: {style: {setProperty: (name, value) => writes.push([name, value])}},
+            querySelector: (selector) => {
+                if (selector === invalid) throw new SyntaxError("not a selector");
+                return found ? element : null;
+            },
+        },
+    };
+    return {context, writes, reads, element};
+}
+
+// The script answers a promise (the engine awaits it) — so does the test.
+const runSample = async (page, selector, duration) =>
+    JSON.parse(JSON.stringify(await vm.runInNewContext(sampleExpression(selector, duration), page.context)));
+
+test("the sample script records one sample per animation frame for the asked duration", async () => {
+    const page = fakeSamplePage();
+    const result = await runSample(page, "#box", 300);
+    assert.equal(result.ok, true);
+    assert.equal(result.samples.length, 20); // t = 0, 16, …, 304 ≥ 300
+    assert.equal(result.duration, 304);
+    assert.deepEqual(result.samples[0], {t: 0, x: 0, y: 5, w: 20, h: 20, opacity: 1, transform: "none"});
+    assert.deepEqual(result.samples[7], {t: 112, x: 28, y: 5, w: 20, h: 20, opacity: 1, transform: "none"});
+    // Every read is preceded by the style invalidation the engine needs.
+    assert.equal(page.writes.length, result.samples.length);
+    assert.ok(page.writes.every(([name]) => name === "--lumina-sample-t"));
+});
+
+test("the sample script: a missing element or an invalid selector is not-found, never a throw", async () => {
+    assert.deepEqual(await runSample(fakeSamplePage({found: false}), "#gone", 300), {
+        ok: false,
+        reason: "no element matches #gone",
+    });
+    assert.deepEqual(await runSample(fakeSamplePage(), "[[", 300), {ok: false, reason: "no element matches [["});
+});
+
+test("runCapture: frames stack into one sheet — stitched here, each labelled with its real page-clock moment", async () => {
+    // Three real little PNGs: the sheet is composed from pixels, so the
+    // frames have to be pixels. The engine hands back whatever size it laid
+    // out; here that is 6×5 while the viewport asked for was 1280×720.
+    const colors = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]];
+    let taken = 0;
+    const r = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: () => pngResult(solid(6, 5, colors[taken++])),
+    });
+    const captured = await runCapture(
+        r.call,
+        {url: "https://example.com/", frames: 3, intervalMs: 100, width: 1280, height: 720},
+        noWait,
+    );
+    assert.equal(captured.ok, true);
+    // metadata · clock · frame, three times — and nothing after: the sheet
+    // costs no page call.
+    assert.deepEqual(
+        r.calls.map(([name]) => name),
+        [
+            "browser_navigate",
+            "browser_evaluate",
+            "browser_evaluate",
+            "browser_screenshot",
+            "browser_evaluate",
+            "browser_screenshot",
+            "browser_evaluate",
+            "browser_screenshot",
+        ],
+    );
+    const plan = filmstripPlan(3, {width: 6, height: 5});
+    assert.deepEqual(captured.sheet, {...plan, times: [500, 1000, 1500], intervalMs: 100});
+    // The frames are the viewport; the sheet is the sheet's size.
+    for (const index of [3, 5, 7]) assert.deepEqual(r.calls[index][1], {width: 1280, height: 720});
+    assert.equal(captured.image.mime, "image/png");
+    const sheet = decodePng(Buffer.from(captured.image.base64, "base64"), zlib);
+    assert.deepEqual([sheet.width, sheet.height], [plan.width, plan.height]);
+    // Top to bottom: band, red frame, band, green frame, band, blue frame.
+    colors.forEach((color, index) => {
+        const top = index * (5 + SHEET_LABEL.height);
+        assert.deepEqual(pixel(sheet, 0, top), [...SHEET_LABEL.background, 255]);
+        assert.deepEqual(pixel(sheet, 5, top + SHEET_LABEL.height + 4), color);
+    });
+    // The window the frames show is still the viewport's.
+    assert.deepEqual(captured.meta, {title: "Example Domain", url: "https://example.com/", pageHeight: 800, width: 1280, height: 720});
+    assert.deepEqual(captured.capped, []);
+    assert.deepEqual(captured.warnings, []);
+    assert.equal(captured.sampleLines, null);
+});
+
+test("runCapture: an unstackable filmstrip falls back to the first frame and says so", async () => {
+    // "AAAA" is the scripted callers' stand-in for a picture; it is not a
+    // PNG, so nothing can be stacked from it.
+    const broken = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: imageResult,
+    });
+    const captured = await runCapture(broken.call, {url: "https://example.com/", frames: 2, width: 1280, height: 720}, noWait);
+    assert.equal(captured.ok, true);
+    assert.equal(captured.sheet, null);
+    assert.deepEqual(captured.warnings, [
+        "the frames could not be stacked into one picture (not a PNG (bad signature)) — the first frame is attached instead",
+    ]);
+    // The first frame, exactly as it came back.
+    assert.deepEqual(captured.image, {mime: "image/png", base64: "AAAA"});
+    // Two frames were taken and no call followed them.
+    assert.equal(broken.calls.filter(([name]) => name === "browser_screenshot").length, 2);
+});
+
+test("runCapture: a sample precedes the frames, and its numbers ride the result", async () => {
+    const r = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: imageResult,
+        sample: textResult(
+            JSON.stringify({
+                ok: true,
+                duration: 300,
+                samples: movingSamples().map((point) => ({...point, t: point.t * 3})),
+            }),
+        ),
+    });
+    const captured = await runCapture(r.call, {
+        url: "https://example.com/",
+        sample: {selector: "#box", durationMs: 300},
+        width: 1280,
+        height: 720,
+    });
+    assert.equal(captured.ok, true);
+    // metadata · sample · clock · frame — the sample waits real page time,
+    // so the frame shows the page AFTER the watched interval.
+    assert.deepEqual(
+        r.calls.map(([name]) => name),
+        ["browser_navigate", "browser_evaluate", "browser_evaluate", "browser_evaluate", "browser_screenshot"],
+    );
+    assert.ok(r.calls[2][1].expression.includes('["#box",300]'));
+    // The engine's own 5 s default would cut a long watch short.
+    assert.equal(r.calls[2][1].timeoutMs, 2300);
+    assert.equal(captured.sampleLines[0], "Sampled for 300 ms — 11 frames (about 37 per second, longest gap between frames 30 ms).");
+    assert.deepEqual(captured.warnings, []);
+});
+
+test("runCapture: a sample that gives nothing only warns", async () => {
+    const r = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: imageResult,
+        sample: textResult('{"ok":false,"reason":"no element matches #gone"}'),
+    });
+    const captured = await runCapture(r.call, {url: "https://example.com/", sample: {selector: "#gone"}, width: 1280, height: 720});
+    assert.equal(captured.ok, true);
+    assert.equal(captured.sampleLines, null);
+    assert.deepEqual(captured.warnings, ['sample "#gone" gave no numbers — no element matches #gone']);
+    // A failed evaluate is the same case, with the engine's line as the reason.
+    const failed = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: imageResult,
+        sample: "Error: Error: boom",
+    });
+    const still = await runCapture(failed.call, {url: "https://example.com/", sample: {selector: "#box"}, width: 1280, height: 720});
+    assert.equal(still.ok, true);
+    assert.deepEqual(still.warnings, ['sample "#box" gave no numbers — Error: boom']);
+});
+
+test("runCapture: fullPage and frames refuse each other; capped frame asks are named", async () => {
+    const both = scriptedCall({browser_navigate: textResult("Navigated"), browser_evaluate: textResult(metaJson)});
+    const refused = await runCapture(both.call, {url: "https://example.com/", fullPage: true, frames: 3});
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /`fullPage` and `frames` cannot be combined/);
+    assert.equal(both.calls.some(([name]) => name === "browser_screenshot"), false);
+    // A single frame with fullPage is simply a full-page capture.
+    const single = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: imageResult,
+    });
+    assert.equal((await runCapture(single.call, {url: "https://example.com/", fullPage: true, frames: 1})).ok, true);
+    // Eight frames is the cap; they are real PNGs so the sheet can be built.
+    const capped = scriptedCall({
+        browser_navigate: textResult("Navigated"),
+        browser_evaluate: textResult(metaJson),
+        browser_screenshot: pngResult(solid(4, 4, [9, 9, 9, 255])),
+    });
+    const big = await runCapture(
+        capped.call,
+        {url: "https://example.com/", frames: 20, intervalMs: 9000, width: 1280, height: 720},
+        noWait,
+    );
+    assert.equal(big.ok, true);
+    assert.equal(big.sheet.times.length, 8);
+    assert.deepEqual(big.capped, ["frames was capped at 8", "intervalMs was set to 2000"]);
+});
+
+test("composeCaptureSummary: a sheet opens with its frames and moments; a sample adds its lines", () => {
+    const meta = {title: "Example", url: "https://example.com/", width: 1280, height: 720, pageHeight: 2000};
+    const sheet = {...filmstripPlan(4, {width: 1280, height: 720}), times: [41, 588, 1137, 1687], intervalMs: 500};
+    const text = composeCaptureSummary({meta, sheet, warnings: []});
+    assert.equal(
+        text.split("\n")[0],
+        'Screenshot of https://example.com/ — "Example": 4 frames stacked top to bottom (1280×2976). ' +
+            "Frame moments on the page clock: 41 ms, 588 ms, 1137 ms, 1687 ms.",
+    );
+    assert.equal(text.split("\n")[1], "Each frame is the same 1280×720 window of the page, taken about 500 ms apart.");
+    // The window line still describes one frame's reach.
+    assert.match(text, /this capture shows offset 0–720\./);
+    // A shrunk sheet says so.
+    const shrunk = composeCaptureSummary({
+        meta,
+        sheet: {...filmstripPlan(8, {width: 1280, height: 720}), times: Array(8).fill(0), intervalMs: 100},
+        warnings: [],
+    });
+    assert.match(shrunk.split("\n")[0], /868×4096, each frame shown at 68%\)/);
+    // The sample's lines follow the result, before any note.
+    const sampled = composeCaptureSummary({
+        meta,
+        sampleLines: ["Sampled for 300 ms — 11 frames.", "x: 0 → 100."],
+        scriptResult: "42",
+        warnings: ["w1"],
+    });
+    const order = sampled.split("\n");
+    assert.ok(order.indexOf("Script result: 42") < order.indexOf("Sampled for 300 ms — 11 frames."));
+    assert.ok(order.indexOf("x: 0 → 100.") < order.indexOf("Note: w1"));
+});
+
+// --- The failure exit — a returned `{error}` must reach the model ----------
+
+test("isFailure recognizes the executors' failure value and nothing else", () => {
+    assert.equal(isFailure({error: "nope"}), true);
+    assert.equal(isFailure({error: ""}), true);
+    assert.equal(isFailure({content: "fine"}), false);
+    assert.equal(isFailure({content: [{type: "text", text: "fine"}]}), false);
+    // A tool may legitimately return an object with an `error` FIELD that is
+    // not its failure value — only a string one counts …
+    assert.equal(isFailure({error: {code: 4}}), false);
+    // … and `metadata` riding along does not hide it.
+    assert.equal(isFailure({error: "nope", metadata: {x: 1}}), true);
+    assert.equal(isFailure(undefined), false);
+    assert.equal(isFailure(null), false);
+    assert.equal(isFailure("error: nope"), false);
+});
+
+test("throwingFailures turns a returned failure into a thrown Error and passes results through", async () => {
+    const seen = [];
+    const run = (execute, input = {}, ctx = {}) => throwingFailures({name: "probe", execute}).execute(input, ctx);
+    // A success — either result shape — is returned untouched, with the
+    // executor's arguments and context intact.
+    const ok = {content: [{type: "text", text: "done"}]};
+    const context = {sessionID: "s1"};
+    assert.equal(
+        await run(async (input, ctx) => {
+            seen.push([input, ctx]);
+            return ok;
+        }, {url: "https://example.com/"}, context),
+        ok,
+    );
+    assert.deepEqual(seen, [[{url: "https://example.com/"}, context]]);
+    assert.deepEqual(await run(async () => ({content: "plain string"})), {content: "plain string"});
+    // A failure is thrown, carrying the reason as the message.
+    await assert.rejects(run(async () => ({error: "the address was refused"})), /the address was refused/);
+    await assert.rejects(run(async () => ({error: "x", metadata: {y: 1}})), /^Error: x$/);
+    // The wrapper is a pure definition transform: name and description stay.
+    const definition = throwingFailures({name: "kept", description: "also kept", execute: async () => ok});
+    assert.equal(definition.name, "kept");
+    assert.equal(definition.description, "also kept");
+});
+
+test("callBareFunction calls a script that is a bare function, and leaves everything else alone", () => {
+    // The shape the test AI used, twice: an arrow function, never invoked.
+    const arrow = "async () => {\n  const out = {};\n  return out;\n}";
+    assert.equal(callBareFunction(arrow), `(${arrow})()`);
+    assert.equal(callBareFunction("  async () => 1;  "), "(async () => 1)()");
+    assert.equal(callBareFunction("async()=>document.title"), "(async()=>document.title)()");
+    assert.equal(callBareFunction("() => document.title"), "(() => document.title)()");
+    assert.equal(callBareFunction("x => x * 2"), "(x => x * 2)()");
+    assert.equal(callBareFunction("function () { return 1 }"), "(function () { return 1 })()");
+    assert.equal(callBareFunction("async function read() { return 2 }"), "(async function read() { return 2 })()");
+    // … wrapped in parentheses but still not called.
+    assert.equal(callBareFunction("(async () => { return 3 })"), "((async () => { return 3 }))()");
+    // Already invoked: untouched.
+    for (const called of [
+        "(async () => { return 1 })()",
+        "(async () => { await new Promise((r) => setTimeout(r, 5)); return 1; })();",
+        "(function () { return 1 })()",
+        "(() => { return 1 })()",
+        "(async () => \"}\")()",
+    ]) {
+        assert.equal(callBareFunction(called), called, called);
+    }
+    // Not a bare function: untouched — a declaration and its call, a
+    // statement, an assignment, an empty script.
+    for (const other of [
+        "function helper() {}\nhelper()",
+        "window.scrollTo(0, 2000)",
+        "const read = async () => 1; read();",
+        "(() => 1)() + 1",
+        "document.querySelectorAll('div').forEach((d) => d.remove())",
+        "",
+        "   ",
+    ]) {
+        assert.equal(callBareFunction(other), other, JSON.stringify(other));
+    }
+    // Brackets inside strings and comments do not end the function early.
+    assert.equal(callBareFunction("async () => { const s = \"})\"; /* } */ return s }"), "(async () => { const s = \"})\"; /* } */ return s })()");
+});
+
+test("scriptResultText passes short results through and marks a cut", () => {
+    assert.equal(scriptResultText("42"), "42");
+    assert.equal(scriptResultText(""), "");
+    const long = "x".repeat(2500);
+    const cut = scriptResultText(long);
+    assert.ok(cut.startsWith("x".repeat(2000)));
+    assert.match(cut, /… \[truncated at 2000 characters — return less at a time, or write what you need to read into the page/);
+});
+
+test("hostFacade forwards every run argument and resets the host on dispose", async () => {
+    const calls = [];
+    const order = [];
+    const job = () => {};
+    const host = {
+        run: async (...args) => {
+            calls.push(args);
+            return "captured";
+        },
+        dispose: () => void order.push("host.dispose"),
+    };
+    const facade = hostFacade(host, () => void order.push("onDispose"));
+    // With and without the extra deadline: the argument list arrives as sent.
+    assert.equal(await facade.run("public", job, 32000), "captured");
+    assert.equal(await facade.run("loopback", job), "captured");
+    assert.deepEqual(calls, [
+        ["public", job, 32000],
+        ["loopback", job, undefined],
+    ]);
+    facade.dispose();
+    assert.deepEqual(order, ["host.dispose", "onDispose"]);
+    assert.deepEqual(Object.keys(facade).sort(), ["dispose", "run"]);
 });
