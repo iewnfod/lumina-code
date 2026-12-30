@@ -154,3 +154,46 @@ test("listWebSearchProviders falls back to an empty list when the reply carries 
     const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
     assert.deepEqual(await api.listWebSearchProviders(), []);
 });
+
+// --- one integration (the Extensions pane resolves an MCP server's OAuth method here) ---
+
+test("getIntegration unwraps the {location, data} reply and addresses the id in the path", async (t) => {
+    // A remote MCP server registers an integration at runtime (id
+    // `mcp_<hash>`, one oauth method) — the shape below is curl-verified on
+    // v2.0.11.
+    const urls = scriptFetch(t, [
+        {
+            body: {
+                location: {directory: "/home/me/proj"},
+                data: {
+                    id: "mcp_071f612f9d7abc20",
+                    name: "sentry",
+                    metadata: {source: "mcp"},
+                    methods: [{id: "mcp_071f612f9d7abc20", type: "oauth", label: "sentry"}],
+                    connections: [],
+                },
+            },
+        },
+    ]);
+    const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
+    const info = await api.getIntegration("mcp_071f612f9d7abc20");
+    assert.equal(info.name, "sentry");
+    assert.deepEqual(info.methods.map((method) => method.type), ["oauth"]);
+    assert.deepEqual(urls, ["http://127.0.0.1:4096/api/integration/mcp_071f612f9d7abc20"]);
+});
+
+test("getIntegration rejects when the reply carries no data", async (t) => {
+    scriptFetch(t, [{body: {location: {directory: "/home/me/proj"}}}]);
+    const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
+    await assert.rejects(api.getIntegration("mcp_missing"), /integration mcp_missing/);
+});
+
+test("getIntegration surfaces the HTTP status of a missing integration", async (t) => {
+    scriptFetch(t, [{status: 404, body: {error: "Integration not found: mcp_gone"}}]);
+    const api = new OpenCodeBackend("http://127.0.0.1:4096", "Basic opencode:x");
+    await assert.rejects(api.getIntegration("mcp_gone"), (e: unknown) => {
+        assert.ok(e instanceof Error);
+        assert.equal((e as {status?: number}).status, 404);
+        return true;
+    });
+});

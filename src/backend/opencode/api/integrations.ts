@@ -12,6 +12,7 @@ import {ApiTransport} from "./transport.ts";
  */
 export interface IntegrationApi {
     listIntegrations(): Promise<IntegrationInfo[]>;
+    getIntegration(integrationId: string): Promise<IntegrationInfo>;
     connectIntegrationKey(
         integrationId: string,
         key: string,
@@ -31,6 +32,23 @@ export const integrationsApi: IntegrationApi & ThisType<ApiTransport> = {
      *  connections. Response is `{location, data}` (NOT envelope-wrapped). */
     listIntegrations(): Promise<IntegrationInfo[]> {
         return this.requestLocationData("/api/integration", [] as IntegrationInfo[]);
+    },
+
+    /** One integration's auth methods and connections (`GET /api/integration/
+     *  {id}`, curl-verified v2.0.11). Also reaches the integrations remote
+     *  MCP servers register for themselves at RUNTIME — id `mcp_<hash>` over
+     *  the server's name + URL, `metadata.source "mcp"`, exactly one
+     *  `type: "oauth"` method — which is how an MCP server in `needs_auth`
+     *  is signed in: there is NO dedicated MCP auth endpoint, the sign-in
+     *  is an OAuth attempt against that integration (opencode/useExtensions.ts).
+     *  A missing integration answers 404. */
+    getIntegration(integrationId: string): Promise<IntegrationInfo> {
+        return this.requestRaw<{data?: IntegrationInfo}>(
+            `/api/integration/${encodeURIComponent(integrationId)}`,
+        ).then((r) => {
+            if (!r?.data) throw new Error(`integration ${integrationId} came back empty`);
+            return r.data;
+        });
     },
 
     /** Store an API-key credential for an integration — the new credential

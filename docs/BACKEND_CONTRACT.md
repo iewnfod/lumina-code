@@ -265,9 +265,9 @@ the allowlist in §10 exists. Each is a design question for milestone 4.
 |---|---|---|---|
 | Where the backend keeps its config | `listConfigEntries()` | `opencode/configFiles.ts`, `opencode/sessionWhitelistSync.ts`, `opencode/useExtensions.ts`, `opencode/useLuminaTools.ts`, `opencode/useOfficeTools.ts`, `opencode/visionAttachments.ts` | The frontend discovers the global config DIRECTORY and then reads/writes documents there through the neutral fs methods. |
 | Loaded plugins | `listPlugins()` | `opencode/useExtensions.ts` | Plugin sources (`builtin` / `local` / `package`) are OpenCode's. |
-| MCP servers | `listMcpServers()` | `opencode/useExtensions.ts` | The status shape is OpenCode's; toggling is a config-document rewrite. |
-| Provider authentication | `listIntegrations()`, `connectIntegrationKey()`, `deleteCredential()`, `activateCredential()` | `components/settings/ModelSettings.tsx`, `components/settings/ProviderDetail.tsx` | The integrations catalog (key / env / OAuth methods) is OpenCode's. |
-| Browser OAuth | `startIntegrationOAuth()`, `getIntegrationOAuthStatus()`, `cancelIntegrationOAuth()` | `hooks/useIntegrationOAuth.ts` | The backend listens on the loopback redirect. |
+| MCP servers | `listMcpServers()` | `opencode/useExtensions.ts` | The status shape is OpenCode's; toggling is a config-document rewrite. A `needs_auth` entry carries the `integrationID` its sign-in goes through (quirk 12). |
+| Provider authentication | `listIntegrations()`, `getIntegration()`, `connectIntegrationKey()`, `deleteCredential()`, `activateCredential()` | `components/settings/ModelSettings.tsx`, `components/settings/ProviderDetail.tsx`, `opencode/useExtensions.ts` | The integrations catalog (key / env / OAuth methods) is OpenCode's. `getIntegration()` also reaches the integrations remote MCP servers register for themselves at runtime (quirk 12). |
+| Browser OAuth | `startIntegrationOAuth()`, `getIntegrationOAuthStatus()`, `cancelIntegrationOAuth()` | `hooks/useIntegrationOAuth.ts`, consumed by `components/settings/ModelSettings.tsx` and `opencode/useExtensions.ts` | The backend listens on the loopback redirect. MCP sign-in rides the same machine (quirk 12). |
 | Web search providers | `listWebSearchProviders()` | `components/settings/WebSearchPane.tsx` | The registry of the server's built-in `websearch` tool is OpenCode's (five providers on v2.0.11), and the choice is a config-document edit. The list is the whole registry — credentials are read from the integrations catalog. The provider the AI picks inside the tool's own in-chat form is stored in the server's database, not the config file, and has no read endpoint: the pane shows the config file's value only. |
 | Raw connection coordinates | `baseUrl`, `authorization` | `hooks/useServerFrp.ts` | Remote access registers the backend's own password and port with lumina-code-server. |
 | Process lifecycle | `invoke("opencode_start")`, `listen("opencode-status")` | `src/backend/opencode/useOpenCode.ts` | The Rust shell spawns and supervises the sidecar. |
@@ -371,6 +371,7 @@ layer and move behind the adapter in milestone 2 unless noted.
 | 9 | Shell commands run through the user's LOGIN SHELL; argv-style arguments are ignored | the five `spawnShell` callers compose dialect-neutral commands | contract rule (§5.6) |
 | 10 | `GET /api/websearch/provider` answers `[]` on the first call per server while the registry lazily initializes (~250 ms on v2.0.11) | `components/settings/WebSearchPane.tsx` (re-check once) | milestone 2 |
 | 11 | `POST /api/session/{id}/permission` answers `deny` on a session's FIRST TWO evaluations, whatever the action — a warmup artifact, not a policy verdict | no runtime consumer (the tool path asserts long after a session's services are warm); every SPIKE over this endpoint must discard two evaluations first | probe-only — keep |
+| 12 | A remote MCP server in `needs_auth` has NO dedicated auth endpoint (binary- + curl-verified v2.0.11; the v2.7.0 OpenAPI is the same). Each `type: "remote"` server with OAuth enabled registers an integration at runtime (`integrationID` = `mcp_<hash>`, exactly one `oauth` method); signing in IS an OAuth attempt against that integration, and `POST /api/experimental/mcp/{server}/connect` only reconnects — it answers `needs_auth` again without starting an authorization | `opencode/useExtensions.ts` (`signInMcp` resolves the method through `getIntegration()`, the shared OAuth machine runs the attempt) | product semantics — keep |
 
 Already absorbed inside the transport and invisible to the domain layer: the
 `{"data": …}` and `{location, data}` envelopes, the bracket-form
@@ -425,7 +426,7 @@ source of truth; this table mirrors it.
 | `src/opencode/configFiles.test.ts` | tests the locked config write against a real adapter instance |
 | `src/opencode/useLuminaTools.ts` | installs the lumina-tools plugin + config entry |
 | `src/opencode/useOfficeTools.ts` | installs the office-tools plugin + config entry |
-| `src/opencode/useExtensions.ts` | plugin / MCP lists and toggles |
+| `src/opencode/useExtensions.ts` | plugin / MCP lists and toggles; MCP sign-in through the integration OAuth |
 | `src/opencode/pluginsMcp.ts` | pure merge logic over opencode.json plugin / MCP toggles |
 | `src/opencode/pluginsMcp.test.ts` | tests `pluginsMcp.ts` against config-document shapes |
 | `src/opencode/visionAttachments.ts` | the divert target is the config directory |

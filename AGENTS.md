@@ -985,7 +985,10 @@ src/
 │       │                  #   catalog.ts (models/agents/providers/projects/
 │       │                  #   commands/switches) + requests.ts (permissions/
 │       │                  #   forms/saved) + integrations.ts (auth/OAuth/
-│       │                  #   credentials) + config.ts (config/plugins/mcp) +
+│       │                  #   credentials; getIntegration also reads the
+│       │                  #   integrations remote MCP servers register at
+│       │                  #   runtime — the entry point of the MCP
+│       │                  #   sign-in) + config.ts (config/plugins/mcp) +
 │       │                  #   websearch.ts (the built-in search-provider
 │       │                  #   registry — v2.0.11's five providers; the
 │       │                  #   first call per server answers []) + fs.ts
@@ -1504,7 +1507,27 @@ src/
 │   │                      #   (jsonc / no-document / read / merge /
 │   │                      #   write) surfaced per row and every error
 │   │                      #   logged. Also exposes the global config
-│   │                      #   directory (the log reader's shell cwd).
+│   │                      #   directory (the log reader's shell cwd). MCP
+│   │                      #   SIGN-IN: a `needs_auth` server has NO
+│   │                      #   dedicated auth endpoint (binary- +
+│   │                      #   curl-verified v2.0.11; v2.7.0's OpenAPI is
+│   │                      #   the same) — each remote server with OAuth
+│   │                      #   registers an integration for itself at
+│   │                      #   runtime (`integrationID`, one oauth method)
+│   │                      #   and the sign-in IS an OAuth attempt against
+│   │                      #   it (the TUI's /mcps does the same;
+│   │                      #   /api/experimental/mcp/{server}/connect only
+│   │                      #   reconnects). signInMcp resolves the method
+│   │                      #   (getIntegration) and hands the flow to the
+│   │                      #   SHARED OAuth machine (hooks/
+│   │                      #   useIntegrationOAuth — opens the URL, polls,
+│   │                      #   cancels); the server reconnects the MCP
+│   │                      #   server on completion and mcp.status.changed
+│   │                      #   reloads the rows. Exposes mcpSignIn (the
+│   │                      #   flow filed onto its row), authErrors (per-
+│   │                      #   row start failures), signInMcp /
+│   │                      #   cancelMcpSignIn. ONE flow at a time (the
+│   │                      #   machine's constraint).
 │   ├── mcpLogs.ts       # ONE MCP server's log, read out of the
 │   │                      #   machine-wide opencode main log
 │   │                      #   (<XDG_DATA_HOME || ~/.local/share>/
@@ -5293,7 +5316,19 @@ src/
     │                      #   (Reveal unfurl; mono line list with
     │                      #   local-time + level colors, Refresh
     │                      #   re-pull, one panel at a time — data via
-    │                      #   opencode/mcpLogs.ts).
+    │                      #   opencode/mcpLogs.ts). A `needs_auth` MCP row
+    │                      #   carrying an integrationID shows a primary
+    │                      #   「登录」 button (the server has no MCP auth
+    │                      #   endpoint — the sign-in is an OAuth attempt
+    │                      #   against that integration, see useExtensions);
+    │                      #   pending: the button reads 「登录中…」 and the
+    │                      #   row grows to show the server's instructions
+    │                      #   with 「在浏览器中打开」/「取消登录」 (the
+    │                      #   ProviderDetail OAuth block's actions);
+    │                      #   failed/expired: a danger line, the button
+    │                      #   returns. Rows without an integrationID
+    │                      #   (remote + `oauth: false`) keep their error
+    │                      #   text only — no flow to start.
     ├── ServerSettings.tsx # The Server pane — DUAL-PURPOSE by platform.
     │                      #   Desktop: sign in to a self-hosted
     │                      #   lumina-code-server (url + credentials → the

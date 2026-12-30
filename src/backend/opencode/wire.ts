@@ -140,6 +140,13 @@ export interface McpServerInfo {
         status: "connected" | "pending" | "disabled" | "failed" | "needs_auth";
         error?: string;
     };
-    /** Remote servers registered as OAuth integrations. */
+    /** A remote server with OAuth enabled: the integration the server
+     *  registered for itself at runtime (`mcp_<sha1(name + "\0" + url)
+     *  [:16]>`, exactly one `type: "oauth"` method) — the ONLY way a
+     *  `needs_auth` entry is signed in: there is no dedicated MCP auth
+     *  endpoint, the sign-in is an OAuth attempt against this integration
+     *  (api/integrations.ts getIntegration + opencode/useExtensions.ts).
+     *  Absent on local servers and on remote ones with `oauth: false`,
+     *  which have no flow to start. */
     integrationID?: string;
 }

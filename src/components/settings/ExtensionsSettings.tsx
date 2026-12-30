@@ -1,16 +1,24 @@
 import {Puzzle, ScrollText, Server as ServerIcon} from "lucide-react";
 import {useCallback, useEffect, useRef, useState} from "react";
+import {warn as logWarn} from "@tauri-apps/plugin-log";
 import Switch from "./Switch.tsx";
 import SectionHeader from "./SectionHeader.tsx";
+import Button from "../ui/Button.tsx";
 import {Reveal} from "../ui/ExitPresence.tsx";
 import Hint from "../ui/Hint.tsx";
 import {useI18n} from "../../hooks/i18n.tsx";
 import {useColors} from "../../hooks/colors.tsx";
 import {fadeClasses, useScrollEdges} from "../../hooks/useScrollEdges.ts";
+import {openExternalUrl} from "../../lib/openExternal.ts";
 import {folderLabel} from "../../lib/path.ts";
 import {useConnection} from "../../backend/connectionContext.tsx";
 import {fetchMcpLogs, mcpLogFile, resolveOpencodeDataDir, type McpLogLine} from "../../opencode/mcpLogs.ts";
-import {useExtensions, type ManagedPluginRow, type ToggleError} from "../../opencode/useExtensions.ts";
+import {
+    useExtensions,
+    type ManagedPluginRow,
+    type McpSignInFlow,
+    type ToggleError,
+} from "../../opencode/useExtensions.ts";
 import type {McpServerInfo} from "../../backend/opencode/index.ts";
 
 /**
@@ -23,6 +31,16 @@ import type {McpServerInfo} from "../../backend/opencode/index.ts";
  * rows refresh from the plugin.updated / mcp.status.changed /
  * config.updated bus signals. Mounts only while the pane is active —
  * the old modal's open flag semantics, unchanged.
+ *
+ * An MCP server in `needs_auth` carries a SIGN-IN button on its row: the
+ * server has no dedicated MCP auth endpoint — the sign-in is a browser
+ * OAuth attempt against the integration the server registered for itself
+ * (opencode/useExtensions.ts). While the attempt is pending the row shows
+ * the server's instructions with "Open in browser" / "Cancel login" (the
+ * ProviderDetail OAuth block's actions); a failed or expired attempt
+ * names itself and the button returns. A `needs_auth` row WITHOUT an
+ * `integrationID` (a remote server with `oauth: false`) has no flow to
+ * start and keeps its error text only.
  */
 
 /** Status dot + label shared by both sections. */
@@ -253,25 +271,45 @@ function McpRow({
     type,
     busy,
     error,
+    signIn,
+    authError,
     logsOpen,
     onToggleLogs,
     onToggle,
+    onSignIn,
+    onCancelSignIn,
 }: {
     server: McpServerInfo;
     type?: "local" | "remote";
     busy: boolean;
     error?: ToggleError;
+    /** The sign-in flow while it belongs to THIS row, else null. */
+    signIn: McpSignInFlow | null;
+    /** Why a sign-in could not START on this row (cleared on retry). */
+    authError?: string;
     /** The log panel under this row is expanded. */
     logsOpen: boolean;
     onToggleLogs: () => void;
     onToggle: (name: string, disabled: boolean) => void;
+    onSignIn: () => void;
+    onCancelSignIn: () => void;
 }) {
     const colors = useColors();
     const t = useI18n();
+    // Only a server with an integration has a flow to start (header).
+    const canSignIn = server.status.status === "needs_auth" && server.integrationID != null;
+    const signingIn = signIn?.status === "pending";
+    // A completed flow adds no block (its row turns "connected" through the
+    // reload; an empty padded container would only make that row taller).
+    const signInActive = signIn != null && signIn.status !== "complete";
     return (
         <div>
+            {/* min-h with a 2px padding, not the old fixed h-11: the common
+             * rows stay exactly 44px with their text where it was (a two-line
+             * row is 38px of content + 4px), while a sign-in block appended
+             * under the title grows the row instead of overflowing it. */}
             <div
-                className={`flex flex-row items-center gap-2.5 h-11 px-2.5 rounded-[var(--radius-sm)] ${busy ? "" : "hover:bg-[var(--lum-ext-row-hover)]"} transition-colors duration-[var(--duration-fast)]`}
+                className={`flex flex-row items-center gap-2.5 min-h-11 py-0.5 px-2.5 rounded-[var(--radius-sm)] ${busy ? "" : "hover:bg-[var(--lum-ext-row-hover)]"} transition-colors duration-[var(--duration-fast)]`}
                 style={{"--lum-ext-row-hover": colors.hoverOverlay, opacity: busy ? 0.6 : 1} as React.CSSProperties}
             >
                 <ServerIcon size={15} className="shrink-0" style={{color: server.status.status === "disabled" ? colors.inactiveText : colors.textPrimary}}/>
@@ -291,7 +329,53 @@ function McpRow({
                         </Hint>
                     ) : null}
                     {error != null && <ToggleErrorNote reason={error}/>}
+                    {(signInActive || authError != null) && (
+                        <div className="flex flex-col gap-1.5 pt-1 pb-1">
+                            {signIn?.status === "pending" && (
+                                <>
+                                    {signIn.instructions && (
+                                        <p className="text-2xs leading-normal break-words" style={{color: colors.inactiveText}}>
+                                            {signIn.instructions}
+                                        </p>
+                                    )}
+                                    <div className="flex items-center gap-1.5">
+                                        <Button
+                                            size="sm"
+                                            label={t["Open in browser"]}
+                                            onClick={() => {
+                                                openExternalUrl(signIn.url).catch((e) => {
+                                                    logWarn(`Failed to open the MCP sign-in URL for ${server.name}: ${e}`).catch(() => {});
+                                                });
+                                            }}
+                                        />
+                                        <Button size="sm" label={t["Cancel login"]} onClick={onCancelSignIn}/>
+                                    </div>
+                                </>
+                            )}
+                            {(signIn?.status === "failed" || signIn?.status === "expired") && (
+                                <p className="text-2xs px-0.5" style={{color: "var(--color-danger-text)"}}>
+                                    {signIn.status === "failed" ? t["Authorization failed"] : t["Authorization expired"]}
+                                </p>
+                            )}
+                            {authError != null && (
+                                <p className="text-2xs px-0.5 break-words" style={{color: "var(--color-danger-text)"}}>
+                                    {authError}
+                                </p>
+                            )}
+                        </div>
+                    )}
                 </div>
+                {canSignIn && (
+                    <div className="shrink-0">
+                        <Button
+                            primary
+                            size="sm"
+                            label={signingIn ? t["Signing in…"] : t["Sign in"]}
+                            disabled={signingIn}
+                            onClick={onSignIn}
+                        />
+                    </div>
+                )}
                 <button
                     type="button"
                     aria-label={t["Logs"]}
@@ -317,7 +401,7 @@ function McpRow({
 export default function ExtensionsSettings() {
     const t = useI18n();
     const colors = useColors();
-    const {loading, plugins, mcpServers, mcpTypes, configDirectory, pending, errors, togglePlugin, toggleMcp} = useExtensions(true);
+    const {loading, plugins, mcpServers, mcpTypes, configDirectory, pending, errors, mcpSignIn, authErrors, togglePlugin, toggleMcp, signInMcp, cancelMcpSignIn} = useExtensions(true);
     const edges = useScrollEdges<HTMLDivElement>();
     // The expanded log panel's server (one at a time) + the shared
     // data-dir probe cache (resolved once per pane session). The
@@ -374,11 +458,15 @@ export default function ExtensionsSettings() {
                                 type={mcpTypes.get(server.name)}
                                 busy={pending.has(server.name)}
                                 error={errors.get(server.name)}
+                                signIn={mcpSignIn?.server === server.name ? mcpSignIn : null}
+                                authError={authErrors.get(server.name)}
                                 logsOpen={logServer === server.name}
                                 onToggleLogs={() =>
                                     setLogServer((prev) => (prev === server.name ? null : server.name))
                                 }
                                 onToggle={toggleMcp}
+                                onSignIn={() => signInMcp(server.name)}
+                                onCancelSignIn={cancelMcpSignIn}
                             />
                             {/* The log panel unfurls under its row
                              * (Reveal's fold-body doctrine — the

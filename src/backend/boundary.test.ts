@@ -81,7 +81,7 @@ const HOST_SPECIFIC: Record<string, string> = {
     "opencode/pluginsMcp.test.ts": "tests pluginsMcp.ts against config-document shapes",
     "opencode/sessionWhitelistSync.ts": "the shared whitelist file lives in the OpenCode config directory",
     "opencode/sessionWhitelistSync.test.ts": "tests it against a real adapter instance",
-    "opencode/useExtensions.ts": "plugin / MCP lists and toggles",
+    "opencode/useExtensions.ts": "plugin / MCP lists and toggles; MCP sign-in through the integration OAuth",
     "opencode/useLuminaTools.ts": "installs the lumina-tools plugin + its config entry",
     "opencode/useOfficeTools.ts": "installs the office-tools plugin + its config entry",
     "opencode/visionAttachments.ts": "the divert target is the OpenCode config directory",

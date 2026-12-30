@@ -1,9 +1,10 @@
-import {useCallback, useEffect, useRef, useState} from "react";
-import {warn as logWarn} from "@tauri-apps/plugin-log";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {error as logError, warn as logWarn} from "@tauri-apps/plugin-log";
 import type {Backend} from "../backend/backend.ts";
 import {globalConfigTarget} from "./configFiles.ts";
 import {serializeConfigWrite} from "./pluginConfigShared.ts";
 import {useConnection} from "../backend/connectionContext.tsx";
+import {useIntegrationOAuth, type OAuthFlow} from "../hooks/useIntegrationOAuth.ts";
 import {
     disabledPluginIds,
     mergeMcpDisabled,
@@ -14,6 +15,7 @@ import {
 } from "./pluginsMcp.ts";
 import {
     asOpenCode,
+    type IntegrationOAuthMethod,
     type McpServerInfo,
     type OpencodeConfigEntry,
     type OpencodePluginInfo,
@@ -33,6 +35,19 @@ import {
  * machine-rewrite (JSONC) or a failed read REFUSES the write instead of
  * guessing. The local rows update optimistically and are corrected by
  * the event-driven refresh.
+ *
+ * MCP SIGN-IN: a remote MCP server in `needs_auth` has NO dedicated auth
+ * endpoint on the server (binary- + curl-verified v2.0.11; the v2.7.0
+ * OpenAPI is the same). Each `type: "remote"` server with OAuth enabled
+ * registers an integration for itself at runtime (`integrationID` =
+ * `mcp_<hash>`, one `oauth` method), and signing in IS an OAuth attempt
+ * against that integration — the TUI's `/mcps` does the same. This hook
+ * resolves the method and hands the flow to the SHARED browser-OAuth
+ * machine (hooks/useIntegrationOAuth: opens the URL, polls, cancels);
+ * the server reconnects the MCP server on completion and the
+ * `mcp.status.changed` this hook already subscribes to reloads the rows.
+ * `POST /api/experimental/mcp/{server}/connect` only reconnects — it
+ * answers `needs_auth` again without starting an authorization.
  */
 
 /** One manageable plugin row: either a loaded one (id present, maybe
@@ -56,6 +71,18 @@ export type ToggleError =
     | "merge-refused"
     | "write-failed";
 
+/** The sign-in flow of ONE MCP server row — the shared OAuth machine's
+ *  state (hooks/useIntegrationOAuth) projected onto the server whose
+ *  `integrationID` the running attempt targets. */
+export interface McpSignInFlow {
+    server: string;
+    status: OAuthFlow["status"];
+    /** The authorization page — "Open in browser" re-raises it. */
+    url: string;
+    /** The server's own wording for the wait (shown while pending). */
+    instructions: string;
+}
+
 export interface ExtensionsState {
     loading: boolean;
     plugins: ManagedPluginRow[];
@@ -71,9 +98,20 @@ export interface ExtensionsState {
     pending: ReadonlySet<string>;
     /** The last toggle failure, keyed by row (id / server name). */
     errors: ReadonlyMap<string, ToggleError>;
+    /** The MCP sign-in flow bound to a row, or null while none has run.
+     *  ONE flow at a time (the shared OAuth machine's constraint). */
+    mcpSignIn: McpSignInFlow | null;
+    /** Why a sign-in could not START, per server name (the raw message).
+     *  An attempt that fails or expires reports through `mcpSignIn.status`
+     *  instead. */
+    authErrors: ReadonlyMap<string, string>;
     reload: () => void;
     togglePlugin: (pluginId: string, disabled: boolean) => void;
     toggleMcp: (name: string, disabled: boolean) => void;
+    /** Start the browser sign-in of a `needs_auth` MCP server (needs its
+     *  `integrationID` — a server without one has no flow to start). */
+    signInMcp: (name: string) => void;
+    cancelMcpSignIn: () => void;
 }
 
 /** Split a document path into its directory + file name (the
@@ -168,6 +206,79 @@ export function useExtensions(open: boolean): ExtensionsState {
     useEffect(() => () => {
         if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     }, []);
+
+    // --- MCP sign-in (see the header): the shared OAuth machine owns the
+    // attempt; this block resolves the target row and files start errors.
+    const [authErrors, setAuthErrors] = useState<ReadonlyMap<string, string>>(new Map());
+    // The row a running START belongs to — the OAuth machine reports its
+    // errors without a target, so the ref holds it from signInMcp until
+    // the machine reports it is no longer busy.
+    const authTargetRef = useRef<string | null>(null);
+    const setAuthError = useCallback((server: string, message: string | null) => {
+        setAuthErrors((prev) => {
+            if ((prev.get(server) ?? null) === message) return prev;
+            const next = new Map(prev);
+            if (message === null) next.delete(server);
+            else next.set(server, message);
+            return next;
+        });
+    }, []);
+    const {oauth, startOAuth, cancelOAuth} = useIntegrationOAuth(
+        asOpenCode(api),
+        (message) => {
+            const server = authTargetRef.current;
+            if (server !== null) setAuthError(server, message);
+        },
+        // Only the busy edge retires the target: a settled start (either
+        // outcome) stops attributing later messages to its row.
+        (busy) => {
+            if (!busy) authTargetRef.current = null;
+        },
+        reload,
+    );
+
+    const signInMcp = useCallback(
+        (name: string) => {
+            const integrationID = mcpServers.find((server) => server.name === name)?.integrationID;
+            const current = asOpenCode(apiRef.current);
+            if (!current || !integrationID) {
+                logWarn(`MCP sign-in unavailable for ${name}: no OAuth integration`).catch(() => {});
+                authTargetRef.current = null;
+                setAuthError(name, "no OAuth integration for this server");
+                return;
+            }
+            authTargetRef.current = name;
+            setAuthError(name, null);
+            current
+                .getIntegration(integrationID)
+                .then((info) => {
+                    const method = info.methods.find(
+                        (candidate): candidate is IntegrationOAuthMethod => candidate.type === "oauth",
+                    );
+                    if (!method) throw new Error(`integration ${integrationID} declares no OAuth method`);
+                    startOAuth(integrationID, method);
+                })
+                .catch((e) => {
+                    logError(`MCP sign-in failed to start for ${name}: ${e}`).catch(() => {});
+                    authTargetRef.current = null;
+                    setAuthError(name, String(e));
+                });
+        },
+        [mcpServers, setAuthError, startOAuth],
+    );
+
+    /** The running flow filed onto the row whose integration it targets. */
+    const mcpSignIn = useMemo<McpSignInFlow | null>(() => {
+        if (!oauth) return null;
+        const server = mcpServers.find((candidate) => candidate.integrationID === oauth.integrationId);
+        if (!server) return null;
+        return {
+            server: server.name,
+            status: oauth.status,
+            url: oauth.attempt.url,
+            instructions: oauth.attempt.instructions,
+        };
+    }, [oauth, mcpServers]);
 
     /** Read a config document's raw text (null = absent). Throws mean
      * "state unknowable" — the caller refuses the write. */
@@ -272,5 +383,20 @@ export function useExtensions(open: boolean): ExtensionsState {
         [entries, runToggle],
     );
 
-    return {loading, plugins, mcpServers, mcpTypes, configDirectory, pending, errors, reload, togglePlugin, toggleMcp};
+    return {
+        loading,
+        plugins,
+        mcpServers,
+        mcpTypes,
+        configDirectory,
+        pending,
+        errors,
+        mcpSignIn,
+        authErrors,
+        reload,
+        togglePlugin,
+        toggleMcp,
+        signInMcp,
+        cancelMcpSignIn: cancelOAuth,
+    };
 }
